@@ -1,0 +1,56 @@
+{% extends "base.html" %}
+
+{% block title %}{{ titulo }} - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}{{ titulo }}{% endblock %}
+{% block page_subtitle %}Definición y alcance del programa de salud{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 650px; margin: 0 auto;">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-hospital-user" style="color: var(--primary);"></i>
+            <span>Datos del Programa</span>
+        </div>
+        <a href="{% url 'programas_lista' %}" class="btn btn-secondary btn-sm">
+            <i class="fas fa-arrow-left"></i> Volver a Programas
+        </a>
+    </div>
+    <div class="card-body">
+        <form method="post">
+            {% csrf_token %}
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Código del Programa</label>
+                {{ form.codigo }}
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Nombre del Programa</label>
+                {{ form.nombre }}
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Descripción y Objetivos</label>
+                {{ form.descripcion }}
+            </div>
+
+            <div style="margin-bottom: 16px; display: flex; align-items: center; gap: 8px;">
+                {{ form.es_transversal }}
+                <label style="font-size: 13px; font-weight: 600;">¿Es un Programa Transversal? (Visible por todos los Jefes de Programa)</label>
+            </div>
+
+            <div style="margin-bottom: 24px; display: flex; align-items: center; gap: 8px;">
+                {{ form.activo }}
+                <label style="font-size: 13px; font-weight: 600;">Programa Activo</label>
+            </div>
+
+            <div style="display: flex; gap: 12px; justify-content: flex-end;">
+                <a href="{% url 'programas_lista' %}" class="btn btn-secondary">Cancelar</a>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i> Guardar Programa
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

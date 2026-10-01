@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+
+{% block title %}{{ titulo }} - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}{{ titulo }}{% endblock %}
+{% block page_subtitle %}Parámetros de la Meta Sanitaria y Ponderación{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 750px; margin: 0 auto;">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-bullseye" style="color: var(--primary);"></i>
+            <span>Configuración de Meta</span>
+        </div>
+        <a href="{% url 'metas_lista' %}" class="btn btn-secondary btn-sm">
+            <i class="fas fa-arrow-left"></i> Volver a Metas
+        </a>
+    </div>
+    <div class="card-body">
+        <form method="post">
+            {% csrf_token %}
+
+            <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 16px; margin-bottom: 16px;">
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Código de Meta</label>
+                    {{ form.codigo }}
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Programa de Salud</label>
+                    {{ form.programa }}
+                </div>
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Nombre de la Meta Sanitaria</label>
+                {{ form.nombre }}
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px;">
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Año de Vigencia</label>
+                    {{ form.ano_vigencia }}
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Meta Esperada (%)</label>
+                    {{ form.meta_esperada }}
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Ponderación (%)</label>
+                    {{ form.ponderacion }}
+                </div>
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Unidad de Medida</label>
+                {{ form.unidad_medida }}
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Descripción y Fundamento</label>
+                {{ form.descripcion }}
+            </div>
+
+            <div style="margin-bottom: 24px; display: flex; align-items: center; gap: 8px;">
+                {{ form.activo }}
+                <label style="font-size: 13px; font-weight: 600;">Meta activa para evaluación</label>
+            </div>
+
+            <div style="display: flex; gap: 12px; justify-content: flex-end;">
+                <a href="{% url 'metas_lista' %}" class="btn btn-secondary">Cancelar</a>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i> Guardar Meta
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

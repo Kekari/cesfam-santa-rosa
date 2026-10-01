@@ -1,0 +1,19 @@
+# Entornos virtuales
+venv/
+.venv/
+env/
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Archivos de entorno privados (opcional, dejamos .env.example)
+.env
+
+# Archivos de medios subidos en pruebas
+media/rem_uploads/
+
+# IDEs
+.vscode/
+.idea/

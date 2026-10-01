@@ -1,0 +1,106 @@
+{% extends "base.html" %}
+
+{% block title %}{{ titulo }} - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}{{ titulo }}{% endblock %}
+{% block page_subtitle %}Modificación de coordenadas de celdas en la planilla Excel sin alterar programación (RF-04, RF-11){% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 800px; margin: 0 auto;">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-table-cells" style="color: var(--primary);"></i>
+            <span>Coordenadas de Lectura en Excel REM</span>
+        </div>
+        <a href="{% url 'mapeos_lista' %}" class="btn btn-secondary btn-sm">
+            <i class="fas fa-arrow-left"></i> Volver a Mapeos
+        </a>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-info" style="margin-bottom: 20px;">
+            <i class="fas fa-lightbulb" style="margin-right: 8px;"></i>
+            <strong>Nota de Negocio:</strong> Si el Ministerio de Salud (MINSAL) traslada una tabla o fila de un mes a otro, solo debes cambiar la letra y número de celda aquí (ej: de <code>F15</code> a <code>G22</code>). El sistema recalculará automáticamente.
+        </div>
+
+        <form method="post">
+            {% csrf_token %}
+
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 16px; margin-bottom: 16px;">
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Indicador Sanitario</label>
+                    {{ form.indicador }}
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Nombre de la Hoja en Excel</label>
+                    {{ form.nombre_hoja }}
+                </div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; margin-bottom: 16px;">
+                <h4 style="font-size: 13px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">
+                    <i class="fas fa-arrow-up-1-9" style="color: var(--primary); margin-right: 6px;"></i>
+                    Dato del Numerador
+                </h4>
+                <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 16px;">
+                    <div>
+                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px;">Celda Numerador (ej: F18)</label>
+                        {{ form.celda_numerador }}
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px;">Etiqueta o Concepto</label>
+                        {{ form.etiqueta_numerador }}
+                    </div>
+                </div>
+            </div>
+
+            <div style="background: #f8fafc; border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 16px; margin-bottom: 16px;">
+                <h4 style="font-size: 13px; font-weight: 700; color: #1e293b; margin-bottom: 12px;">
+                    <i class="fas fa-arrow-down-1-9" style="color: var(--secondary); margin-right: 6px;"></i>
+                    Dato del Denominador (Opcional si es valor directo)
+                </h4>
+                <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 16px;">
+                    <div>
+                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px;">Celda Denominador (ej: F30)</label>
+                        {{ form.celda_denominador }}
+                    </div>
+                    <div>
+                        <label style="display: block; font-size: 12px; font-weight: 600; margin-bottom: 6px;">Etiqueta o Concepto</label>
+                        {{ form.etiqueta_denominador }}
+                    </div>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; margin-bottom: 16px;">
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Año de Vigencia</label>
+                    {{ form.ano }}
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Mes Inicial (1-12)</label>
+                    {{ form.mes_desde }}
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Mes Final (1-12)</label>
+                    {{ form.mes_hasta }}
+                </div>
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Observación / Justificación del Cambio Ministerial</label>
+                {{ form.observacion }}
+            </div>
+
+            <div style="margin-bottom: 24px; display: flex; align-items: center; gap: 8px;">
+                {{ form.activo }}
+                <label style="font-size: 13px; font-weight: 600;">Mapeo activo para procesamiento de planillas</label>
+            </div>
+
+            <div style="display: flex; gap: 12px; justify-content: flex-end;">
+                <a href="{% url 'mapeos_lista' %}" class="btn btn-secondary">Cancelar</a>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i> Guardar Coordenadas de Celda
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

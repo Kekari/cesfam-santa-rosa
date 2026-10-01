@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+
+{% block title %}Mapeo de Celdas REM - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Parametrización Dinámica de Celdas REM{% endblock %}
+{% block page_subtitle %}Configura la ubicación exacta (hoja y celdas) de cada indicador en las planillas Excel del MINSAL{% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+    <form method="get" class="filter-group">
+        <div class="filter-item">
+            <i class="fas fa-calendar"></i>
+            <span>Año Vigencia:</span>
+            <select name="ano" class="form-select" onchange="this.form.submit()">
+                {% for a in anos_disponibles %}
+                <option value="{{ a }}" {% if a == ano_filtro %}selected{% endif %}>{{ a }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </form>
+    <div>
+        {% if puede_editar %}
+        <a href="{% url 'mapeo_crear' %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-plus"></i> Nuevo Mapeo de Celda
+        </a>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-sliders" style="color: var(--primary);"></i>
+            <span>Mapeos Activos para el Año {{ ano_filtro }}</span>
+        </div>
+    </div>
+    <div class="card-body" style="padding: 0;">
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Indicador</th>
+                        <th>Meta / Programa</th>
+                        <th>Hoja Excel</th>
+                        <th>Celda Numerador</th>
+                        <th>Celda Denominador</th>
+                        <th>Vigencia Meses</th>
+                        <th>Observaciones</th>
+                        {% if puede_editar %}
+                        <th style="text-align: right;">Acciones</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in mapeos %}
+                    <tr>
+                        <td>
+                            <strong>{{ m.indicador.codigo }}</strong>
+                            <div style="font-size: 11px; color: var(--text-muted);">{{ m.indicador.nombre|truncatechars:40 }}</div>
+                        </td>
+                        <td>
+                            <span class="badge badge-info">{{ m.indicador.meta.codigo }}</span>
+                            <small class="text-muted" style="display: block;">{{ m.indicador.meta.programa.nombre }}</small>
+                        </td>
+                        <td>
+                            <code style="background: #f1f5f9; padding: 3px 6px; border-radius: 4px; font-weight: bold; color: #0284c7;">
+                                {{ m.nombre_hoja }}
+                            </code>
+                        </td>
+                        <td>
+                            <div style="font-weight: bold; color: #0f172a;">{{ m.celda_numerador }}</div>
+                            {% if m.etiqueta_numerador %}
+                            <small class="text-muted">{{ m.etiqueta_numerador|truncatechars:35 }}</small>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if m.celda_denominador %}
+                            <div style="font-weight: bold; color: #0f172a;">{{ m.celda_denominador }}</div>
+                            {% if m.etiqueta_denominador %}
+                            <small class="text-muted">{{ m.etiqueta_denominador|truncatechars:35 }}</small>
+                            {% endif %}
+                            {% else %}
+                            <span class="text-muted">N/A (Directo)</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <span class="badge badge-info">Mes {{ m.mes_desde }} al {{ m.mes_hasta }}</span>
+                        </td>
+                        <td>
+                            <small class="text-muted">{{ m.observacion|default:"Estándar" }}</small>
+                        </td>
+                        {% if puede_editar %}
+                        <td style="text-align: right;">
+                            <a href="{% url 'mapeo_editar' m.id %}" class="btn btn-secondary btn-sm" title="Editar Coordenadas">
+                                <i class="fas fa-pen-to-square"></i> Editar Celdas
+                            </a>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="8" style="text-align: center; padding: 30px; color: #94a3b8;">
+                            No hay mapeos de celdas configurados para el año {{ ano_filtro }}.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

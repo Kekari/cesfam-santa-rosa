@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}Programas de Salud - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Programas de Salud Institucionales{% endblock %}
+{% block page_subtitle %}Estructura programática del consultorio y clasificación transversal{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-hospital-user" style="color: var(--primary);"></i>
+            <span>Programas de Salud Registrados</span>
+        </div>
+        {% if puede_editar %}
+        <a href="{% url 'programa_crear' %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-plus"></i> Nuevo Programa
+        </a>
+        {% endif %}
+    </div>
+    <div class="card-body" style="padding: 0;">
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Código</th>
+                        <th>Nombre del Programa</th>
+                        <th>Descripción</th>
+                        <th>¿Transversal?</th>
+                        <th>Estado</th>
+                        {% if puede_editar %}
+                        <th style="text-align: right;">Acciones</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for p in programas %}
+                    <tr>
+                        <td><strong>{{ p.codigo }}</strong></td>
+                        <td><div style="font-weight: 600;">{{ p.nombre }}</div></td>
+                        <td><small class="text-muted">{{ p.descripcion|default:"-" }}</small></td>
+                        <td>
+                            {% if p.es_transversal %}
+                            <span class="badge badge-success">Sí (Visible por todos los Jefes)</span>
+                            {% else %}
+                            <span class="badge badge-info">Específico de Área</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if p.activo %}
+                            <span class="badge badge-success">Activo</span>
+                            {% else %}
+                            <span class="badge badge-danger">Inactivo</span>
+                            {% endif %}
+                        </td>
+                        {% if puede_editar %}
+                        <td style="text-align: right;">
+                            <a href="{% url 'programa_editar' p.id %}" class="btn btn-secondary btn-sm" title="Editar">
+                                <i class="fas fa-pen-to-square"></i> Editar
+                            </a>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="6" style="text-align: center; padding: 30px; color: #94a3b8;">
+                            No hay programas registrados.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

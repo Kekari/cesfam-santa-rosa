@@ -1,0 +1,142 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}CESFAM Santa Rosa - Sistema de Metas Sanitarias{% endblock %}</title>
+    <!-- FontAwesome CDN -->
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <!-- Chart.js CDN -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+    <!-- Estilos de la aplicación -->
+    <link rel="stylesheet" href="{% static 'css/styles.css' %}">
+    {% block extra_css %}{% endblock %}
+</head>
+<body>
+    {% if user.is_authenticated %}
+    <!-- SIDEBAR INSTITUCIONAL -->
+    <aside class="sidebar">
+        <div class="sidebar-header">
+            <div class="sidebar-logo-icon">
+                <i class="fas fa-heart-pulse"></i>
+            </div>
+            <div class="sidebar-brand">
+                <h3>CESFAM Santa Rosa</h3>
+                <span>Temuco &bull; APS</span>
+            </div>
+        </div>
+
+        <nav class="sidebar-nav">
+            <div class="nav-category">ANÁLISIS Y GESTIÓN</div>
+            <a href="{% url 'dashboard' %}" class="nav-link {% if request.resolver_match.url_name == 'dashboard' %}active{% endif %}">
+                <i class="fas fa-chart-pie"></i>
+                <span>Dashboard General</span>
+            </a>
+            <a href="{% url 'reporte_comparativo' %}" class="nav-link {% if request.resolver_match.url_name == 'reporte_comparativo' %}active{% endif %}">
+                <i class="fas fa-arrow-trend-up"></i>
+                <span>Comparativa Histórica</span>
+            </a>
+
+            {% if user.is_superuser or user.perfil.puede_cargar_rem %}
+            <div class="nav-category">INGESTA DE DATOS (REM)</div>
+            <a href="{% url 'rem_subir' %}" class="nav-link {% if request.resolver_match.url_name == 'rem_subir' %}active{% endif %}">
+                <i class="fas fa-file-excel"></i>
+                <span>Cargar Planilla REM</span>
+            </a>
+            <a href="{% url 'rem_historial' %}" class="nav-link {% if request.resolver_match.url_name == 'rem_historial' %}active{% endif %}">
+                <i class="fas fa-clock-rotate-left"></i>
+                <span>Historial de Cargas</span>
+            </a>
+            {% endif %}
+
+            <div class="nav-category">CATÁLOGOS Y METAS</div>
+            <a href="{% url 'metas_lista' %}" class="nav-link {% if request.resolver_match.url_name == 'metas_lista' %}active{% endif %}">
+                <i class="fas fa-bullseye"></i>
+                <span>Metas Sanitarias</span>
+            </a>
+            <a href="{% url 'programas_lista' %}" class="nav-link {% if request.resolver_match.url_name == 'programas_lista' %}active{% endif %}">
+                <i class="fas fa-hospital-user"></i>
+                <span>Programas de Salud</span>
+            </a>
+
+            {% if user.is_superuser or user.perfil.puede_parametrizar %}
+            <div class="nav-category">PARAMETRIZACIÓN</div>
+            <a href="{% url 'mapeos_lista' %}" class="nav-link {% if request.resolver_match.url_name == 'mapeos_lista' %}active{% endif %}">
+                <i class="fas fa-sliders"></i>
+                <span>Mapeo de Celdas REM</span>
+            </a>
+            {% endif %}
+
+            {% if user.is_superuser or user.perfil.es_admin %}
+            <div class="nav-category">ADMINISTRACIÓN</div>
+            <a href="{% url 'usuarios_lista' %}" class="nav-link {% if request.resolver_match.url_name == 'usuarios_lista' %}active{% endif %}">
+                <i class="fas fa-users-gear"></i>
+                <span>Gestión de Usuarios</span>
+            </a>
+            <a href="{% url 'auditoria_lista' %}" class="nav-link {% if request.resolver_match.url_name == 'auditoria_lista' %}active{% endif %}">
+                <i class="fas fa-shield-halved"></i>
+                <span>Bitácora de Auditoría</span>
+            </a>
+            {% endif %}
+        </nav>
+
+        <div class="sidebar-footer">
+            <div class="user-snippet">
+                <div class="user-avatar">
+                    <i class="fas fa-user-doctor"></i>
+                </div>
+                <div class="user-info">
+                    <div class="user-name">{{ user.get_full_name|default:user.username }}</div>
+                    <span class="user-role-badge">
+                        {% if user.perfil %}
+                            {{ user.perfil.get_rol_display }}
+                        {% else %}
+                            Administrador
+                        {% endif %}
+                    </span>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- ÁREA DE CONTENIDO PRINCIPAL -->
+    <div class="main-wrapper">
+        <header class="topbar">
+            <div class="page-title">
+                <h1>{% block page_title %}Plataforma de Metas Sanitarias{% endblock %}</h1>
+                <p>{% block page_subtitle %}CESFAM Santa Rosa &bull; Red de Salud Municipal Temuco{% endblock %}</p>
+            </div>
+            <div class="topbar-actions">
+                <a href="{% url 'logout' %}" class="btn btn-secondary btn-sm" title="Cerrar Sesión">
+                    <i class="fas fa-right-from-bracket"></i>
+                    <span>Salir</span>
+                </a>
+            </div>
+        </header>
+
+        <main class="content-container">
+            {% if messages %}
+            <div class="alerts-area">
+                {% for message in messages %}
+                <div class="alert alert-{{ message.tags }}">
+                    <div>
+                        <i class="fas fa-circle-info" style="margin-right: 8px;"></i>
+                        {{ message }}
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endif %}
+
+            {% block content %}{% endblock %}
+        </main>
+    </div>
+    {% else %}
+        {% block auth_content %}{% endblock %}
+    {% endif %}
+
+    <script src="{% static 'js/main.js' %}"></script>
+    {% block extra_js %}{% endblock %}
+</body>
+</html>

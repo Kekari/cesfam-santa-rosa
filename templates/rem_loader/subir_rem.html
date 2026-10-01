@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+
+{% block title %}Carga de Planilla REM - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Carga Manual de Datos REM (Excel){% endblock %}
+{% block page_subtitle %}Ingesta de archivos ministeriales mensuales y cálculo automatizado de metas (RF-03){% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 700px; margin: 0 auto;">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-file-excel" style="color: #10b981;"></i>
+            <span>Subir Archivo Excel REM</span>
+        </div>
+        <a href="{% url 'rem_historial' %}" class="btn btn-secondary btn-sm">
+            <i class="fas fa-clock-rotate-left"></i> Ver Historial de Cargas
+        </a>
+    </div>
+    <div class="card-body">
+        <div class="alert alert-info" style="margin-bottom: 22px;">
+            <i class="fas fa-circle-info" style="margin-right: 8px;"></i>
+            <strong>Instrucciones:</strong> Selecciona el archivo Excel oficial (<code>.xlsx</code> o <code>.xlsm</code>), indica el año y mes correspondiente al reporte. Al enviar, el sistema extraerá dinámicamente los datos de las celdas mapeadas y calculará los indicadores al instante.
+        </div>
+
+        <form method="post" enctype="multipart/form-data">
+            {% csrf_token %}
+
+            <div style="margin-bottom: 20px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Archivo Excel REM (.xlsx)</label>
+                {{ form.archivo }}
+                <small class="text-muted" style="font-size: 11px;">Formatos soportados: Microsoft Excel OpenXML Spreadsheet (.xlsx, .xlsm)</small>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 20px;">
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Año del Reporte</label>
+                    {{ form.ano }}
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Mes Estadístico</label>
+                    {{ form.mes }}
+                </div>
+            </div>
+
+            <div style="margin-bottom: 24px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Serie o Tipo de REM</label>
+                {{ form.serie }}
+                <small class="text-muted" style="font-size: 11px;">Ej: 'REM Consolidado', 'REM Serie A (Atenciones)', 'REM Serie P (Población)'</small>
+            </div>
+
+            <div style="display: flex; gap: 12px; justify-content: flex-end;">
+                <a href="{% url 'dashboard' %}" class="btn btn-secondary">Cancelar</a>
+                <button type="submit" class="btn btn-success" style="padding: 10px 20px;">
+                    <i class="fas fa-cloud-arrow-up"></i> Cargar y Procesar Archivo
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+
+{% block title %}Gestión de Usuarios - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Administración de Usuarios y Perfiles{% endblock %}
+{% block page_subtitle %}Gestión de roles institucionales y asignación de programas de salud{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-users-gear" style="color: var(--primary);"></i>
+            <span>Usuarios Registrados en la Plataforma</span>
+        </div>
+        <a href="{% url 'usuario_crear' %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-user-plus"></i>
+            Nuevo Usuario
+        </a>
+    </div>
+    <div class="card-body" style="padding: 0;">
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Usuario</th>
+                        <th>Nombre Completo</th>
+                        <th>RUT</th>
+                        <th>Rol Institucional</th>
+                        <th>Programa Asignado</th>
+                        <th>Correo</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for u in usuarios %}
+                    <tr>
+                        <td><strong>{{ u.username }}</strong></td>
+                        <td>{{ u.get_full_name|default:"-" }}</td>
+                        <td>{{ u.perfil.rut|default:"-" }}</td>
+                        <td>
+                            <span class="badge 
+                                {% if u.perfil.rol == 'GESTOR_INFORMACION' %}badge-info
+                                {% elif u.perfil.rol == 'DIRECTORA' %}badge-success
+                                {% elif u.perfil.rol == 'SUBDIRECCION' %}badge-warning
+                                {% else %}badge-info{% endif %}">
+                                {{ u.perfil.get_rol_display|default:"Sin Rol" }}
+                            </span>
+                        </td>
+                        <td>
+                            {% if u.perfil.programa_asignado %}
+                                <span class="badge badge-info">{{ u.perfil.programa_asignado.nombre }}</span>
+                            {% else %}
+                                <span class="text-muted">Todos / No aplica</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ u.email }}</td>
+                        <td style="text-align: right;">
+                            <a href="{% url 'usuario_editar' u.id %}" class="btn btn-secondary btn-sm" title="Editar">
+                                <i class="fas fa-pen-to-square"></i>
+                                Editar
+                            </a>
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="7" style="text-align: center; padding: 30px; color: #94a3b8;">
+                            No hay usuarios registrados.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

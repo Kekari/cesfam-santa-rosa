@@ -1,0 +1,100 @@
+{% extends "base.html" %}
+
+{% block title %}Historial de Archivos REM - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Historial de Cargas de REM{% endblock %}
+{% block page_subtitle %}Registro de planillas Excel procesadas y bitácora de cálculo{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-clock-rotate-left" style="color: var(--primary);"></i>
+            <span>Planillas Ingresadas al Sistema</span>
+        </div>
+        {% if puede_subir %}
+        <a href="{% url 'rem_subir' %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-cloud-arrow-up"></i> Cargar Nueva Planilla
+        </a>
+        {% endif %}
+    </div>
+    <div class="card-body" style="padding: 0;">
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Período</th>
+                        <th>Nombre del Archivo</th>
+                        <th>Serie</th>
+                        <th>Subido Por</th>
+                        <th>Fecha de Carga</th>
+                        <th>Indicadores Procesados</th>
+                        <th>Estado</th>
+                        <th style="text-align: right;">Acciones</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for a in archivos %}
+                    <tr>
+                        <td>
+                            <strong>{{ a.get_mes_display }} {{ a.ano }}</strong>
+                        </td>
+                        <td>
+                            <i class="fas fa-file-excel text-success" style="margin-right: 6px; color: #10b981;"></i>
+                            {{ a.nombre_original }}
+                        </td>
+                        <td>{{ a.serie }}</td>
+                        <td>{{ a.subido_por.get_full_name|default:a.subido_por.username }}</td>
+                        <td>{{ a.subido_el|date:"d/m/Y H:i" }}</td>
+                        <td>
+                            <span class="badge badge-info">{{ a.total_indicadores_calculados }} calculados</span>
+                        </td>
+                        <td>
+                            {% if a.procesado %}
+                            <span class="badge badge-success">Procesado</span>
+                            {% else %}
+                            <span class="badge badge-danger">Con Observaciones</span>
+                            {% endif %}
+                        </td>
+                        <td style="text-align: right;">
+                            <button type="button" class="btn btn-secondary btn-sm" onclick="verLogREM({{ a.id }})" title="Ver Bitácora de Procesamiento">
+                                <i class="fas fa-list-check"></i> Bitácora
+                            </button>
+                            {% if puede_subir %}
+                            <a href="{% url 'rem_reprocesar' a.id %}" class="btn btn-secondary btn-sm" title="Re-calcular según nuevos mapeos de celdas">
+                                <i class="fas fa-rotate"></i> Re-procesar
+                            </a>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="8" style="text-align: center; padding: 30px; color: #94a3b8;">
+                            No se han subido planillas REM aún.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+
+<!-- Modal para Bitácora de Procesamiento REM -->
+<div id="modalLogREM" class="modal-overlay">
+    <div class="modal-container">
+        <div class="modal-header">
+            <h3 id="modalLogTitle" style="font-size: 16px; font-weight: 700; color: #0f172a;">
+                <i class="fas fa-terminal" style="color: var(--primary); margin-right: 8px;"></i>
+                Bitácora de Procesamiento REM
+            </h3>
+            <button type="button" class="modal-close" onclick="closeModal('modalLogREM')">&times;</button>
+        </div>
+        <div id="modalLogContent" class="modal-body">
+            <!-- Cargado vía AJAX -->
+        </div>
+        <div style="padding: 14px 22px; border-top: 1px solid var(--border-color); display: flex; justify-content: flex-end;">
+            <button type="button" class="btn btn-secondary btn-sm" onclick="closeModal('modalLogREM')">Cerrar</button>
+        </div>
+    </div>
+</div>
+{% endblock %}

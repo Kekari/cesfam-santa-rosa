@@ -1,0 +1,95 @@
+{% extends "base.html" %}
+
+{% block title %}Metas Sanitarias - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Catálogo de Metas Sanitarias e Indicadores{% endblock %}
+{% block page_subtitle %}Definición de metas anuales, ponderaciones y fórmulas de cálculo (Ley 19.813 / MINSAL){% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-bullseye" style="color: var(--primary);"></i>
+            <span>Metas e Indicadores Configurados</span>
+        </div>
+        {% if puede_editar %}
+        <a href="{% url 'meta_crear' %}" class="btn btn-primary btn-sm">
+            <i class="fas fa-plus"></i> Nueva Meta Sanitaria
+        </a>
+        {% endif %}
+    </div>
+    <div class="card-body" style="padding: 0;">
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Código</th>
+                        <th>Programa</th>
+                        <th>Nombre de la Meta</th>
+                        <th>Año</th>
+                        <th>Meta Esperada</th>
+                        <th>Ponderación</th>
+                        <th>Indicadores Asociados</th>
+                        {% if puede_editar %}
+                        <th style="text-align: right;">Acciones</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for m in metas %}
+                    <tr>
+                        <td><strong>{{ m.codigo }}</strong></td>
+                        <td><span class="badge badge-info">{{ m.programa.nombre }}</span></td>
+                        <td>
+                            <div style="font-weight: 600;">{{ m.nombre }}</div>
+                            {% if m.descripcion %}
+                            <small class="text-muted">{{ m.descripcion|truncatechars:80 }}</small>
+                            {% endif %}
+                        </td>
+                        <td>{{ m.ano_vigencia }}</td>
+                        <td><span class="badge badge-success">{{ m.meta_esperada }} {{ m.unidad_medida }}</span></td>
+                        <td>{{ m.ponderacion }}%</td>
+                        <td>
+                            <ul style="list-style: none; padding-left: 0; margin-bottom: 0;">
+                                {% for ind in m.indicadores.all %}
+                                <li style="margin-bottom: 4px; font-size: 12px;">
+                                    <strong>{{ ind.codigo }}:</strong> {{ ind.nombre }}
+                                    <span class="badge badge-info" style="font-size: 10px;">{{ ind.get_tipo_formula_display }}</span>
+                                    {% if puede_editar %}
+                                    <a href="{% url 'indicador_editar' ind.id %}" style="color: var(--primary); margin-left: 4px;" title="Editar Indicador">
+                                        <i class="fas fa-pen"></i>
+                                    </a>
+                                    {% endif %}
+                                </li>
+                                {% empty %}
+                                <li class="text-muted" style="font-size: 12px;">Sin indicadores configurados</li>
+                                {% endfor %}
+                            </ul>
+                            {% if puede_editar %}
+                            <div style="margin-top: 6px;">
+                                <a href="{% url 'indicador_crear' m.id %}" class="btn btn-secondary btn-sm" style="font-size: 11px; padding: 2px 8px;">
+                                    <i class="fas fa-plus"></i> Agregar Indicador
+                                </a>
+                            </div>
+                            {% endif %}
+                        </td>
+                        {% if puede_editar %}
+                        <td style="text-align: right;">
+                            <a href="{% url 'meta_editar' m.id %}" class="btn btn-secondary btn-sm" title="Editar Meta">
+                                <i class="fas fa-pen-to-square"></i> Editar
+                            </a>
+                        </td>
+                        {% endif %}
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="8" style="text-align: center; padding: 30px; color: #94a3b8;">
+                            No hay metas sanitarias registradas en este momento.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}

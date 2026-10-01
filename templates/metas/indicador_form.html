@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+
+{% block title %}{{ titulo }} - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}{{ titulo }}{% endblock %}
+{% block page_subtitle %}Definición del tipo de cálculo y fórmula del indicador{% endblock %}
+
+{% block content %}
+<div class="card" style="max-width: 750px; margin: 0 auto;">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-calculator" style="color: var(--primary);"></i>
+            <span>Configuración de Indicador</span>
+        </div>
+        <a href="{% url 'metas_lista' %}" class="btn btn-secondary btn-sm">
+            <i class="fas fa-arrow-left"></i> Volver a Metas
+        </a>
+    </div>
+    <div class="card-body">
+        <form method="post">
+            {% csrf_token %}
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Meta Sanitaria Asociada</label>
+                {{ form.meta }}
+            </div>
+
+            <div style="display: grid; grid-template-columns: 1fr 2fr; gap: 16px; margin-bottom: 16px;">
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Código Indicador</label>
+                    {{ form.codigo }}
+                </div>
+                <div>
+                    <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Tipo de Fórmula</label>
+                    {{ form.tipo_formula }}
+                </div>
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Nombre del Indicador</label>
+                {{ form.nombre }}
+            </div>
+
+            <div style="margin-bottom: 16px;">
+                <label style="display: block; font-size: 13px; font-weight: 600; margin-bottom: 6px;">Detalle de la Fórmula y Criterios</label>
+                {{ form.descripcion_calculo }}
+            </div>
+
+            <div style="margin-bottom: 24px; display: flex; align-items: center; gap: 8px;">
+                {{ form.activo }}
+                <label style="font-size: 13px; font-weight: 600;">Indicador activo</label>
+            </div>
+
+            <div style="display: flex; gap: 12px; justify-content: flex-end;">
+                <a href="{% url 'metas_lista' %}" class="btn btn-secondary">Cancelar</a>
+                <button type="submit" class="btn btn-primary">
+                    <i class="fas fa-save"></i> Guardar Indicador
+                </button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endblock %}

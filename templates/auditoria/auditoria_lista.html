@@ -1,0 +1,109 @@
+{% extends "base.html" %}
+
+{% block title %}Bitácora de Auditoría - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Bitácora de Auditoría del Sistema{% endblock %}
+{% block page_subtitle %}Registro de transacciones, cargas de datos y cambios en parámetros (RF-12){% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+    <form method="get" class="filter-group">
+        <div class="filter-item">
+            <i class="fas fa-filter"></i>
+            <span>Acción:</span>
+            <select name="accion" class="form-select" onchange="this.form.submit()">
+                <option value="">-- Todas las Acciones --</option>
+                {% for acc_val, acc_label in acciones %}
+                <option value="{{ acc_val }}" {% if acc_val == accion_filtro %}selected{% endif %}>{{ acc_label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="filter-item">
+            <i class="fas fa-user"></i>
+            <span>Usuario:</span>
+            <input type="text" name="usuario" value="{{ usuario_filtro }}" placeholder="Filtrar por nombre..." class="form-control" style="width: 180px;">
+        </div>
+
+        <button type="submit" class="btn btn-secondary btn-sm">
+            <i class="fas fa-search"></i> Filtrar
+        </button>
+    </form>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-shield-halved" style="color: var(--primary);"></i>
+            <span>Registros de Eventos y Transacciones</span>
+        </div>
+    </div>
+    <div class="card-body" style="padding: 0;">
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Fecha y Hora</th>
+                        <th>Usuario</th>
+                        <th>Rol</th>
+                        <th>Acción</th>
+                        <th>Módulo</th>
+                        <th>Detalle de la Operación</th>
+                        <th>IP Origen</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for reg in page_obj %}
+                    <tr>
+                        <td style="white-space: nowrap; font-family: monospace;">
+                            {{ reg.fecha_hora|date:"d/m/Y H:i:s" }}
+                        </td>
+                        <td><strong>{{ reg.nombre_usuario }}</strong></td>
+                        <td><span class="badge badge-info">{{ reg.rol_usuario }}</span></td>
+                        <td>
+                            <span class="badge 
+                                {% if reg.accion == 'LOGIN' %}badge-info
+                                {% elif reg.accion == 'CARGA_REM' %}badge-success
+                                {% elif reg.accion == 'EDITAR_PARAMETRO' %}badge-warning
+                                {% elif reg.accion == 'EXPORTAR_EXCEL' %}badge-success
+                                {% else %}badge-info{% endif %}">
+                                {{ reg.get_accion_display }}
+                            </span>
+                        </td>
+                        <td>{{ reg.modulo }}</td>
+                        <td>{{ reg.descripcion }}</td>
+                        <td><small class="text-muted">{{ reg.ip_origen|default:"Local" }}</small></td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="7" style="text-align: center; padding: 30px; color: #94a3b8;">
+                            No hay registros de auditoría que coincidan con los filtros.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Paginación -->
+        {% if page_obj.has_other_pages %}
+        <div style="padding: 16px 20px; display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--border-color);">
+            <div style="font-size: 13px; color: var(--text-muted);">
+                Página {{ page_obj.number }} de {{ page_obj.paginator.num_pages }} (Total: {{ page_obj.paginator.count }} eventos)
+            </div>
+            <div style="display: flex; gap: 6px;">
+                {% if page_obj.has_previous %}
+                <a href="?page={{ page_obj.previous_page_number }}&accion={{ accion_filtro }}&usuario={{ usuario_filtro }}" class="btn btn-secondary btn-sm">
+                    &laquo; Anterior
+                </a>
+                {% endif %}
+                {% if page_obj.has_next %}
+                <a href="?page={{ page_obj.next_page_number }}&accion={{ accion_filtro }}&usuario={{ usuario_filtro }}" class="btn btn-secondary btn-sm">
+                    Siguiente &raquo;
+                </a>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
