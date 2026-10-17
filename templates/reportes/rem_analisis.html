@@ -1,0 +1,456 @@
+{% extends "base.html" %}
+
+{% block title %}Análisis de hojas REM - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Análisis de hojas REM{% endblock %}
+{% block page_subtitle %}Detalle por hoja, sección, rango etario y datos demográficos disponibles{% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+    <form method="get" class="filter-group" id="remAnalysisFilters">
+        <div class="filter-item">
+            <i class="fas fa-file-excel"></i>
+            <span>Archivo:</span>
+            <select name="archivo" class="form-select" onchange="this.form.hoja.value=''; this.form.seccion.value=''; this.form.edad.value=''; this.form.tipo_control.value=''; this.form.submit()">
+                {% for archivo in archivos %}
+                <option value="{{ archivo.id }}" {% if archivo_seleccionado and archivo.id == archivo_seleccionado.id %}selected{% endif %}>
+                    {{ archivo.nombre_original }} — {{ archivo.get_mes_display }} {{ archivo.ano }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-table-cells"></i>
+            <span>Hoja REM:</span>
+            <select name="hoja" class="form-select" onchange="this.form.seccion.value=''; this.form.edad.value=''; this.form.tipo_control.value=''; this.form.submit()">
+                {% for hoja in hojas %}
+                <option value="{{ hoja.codigo }}" {% if hoja.codigo == hoja_seleccionada %}selected{% endif %}>
+                    {{ hoja.titulo }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-layer-group"></i>
+            <span>Sección REM:</span>
+            <select name="seccion" class="form-select" onchange="this.form.tipo_control.value=''; this.form.edad.value=''; this.form.submit()">
+                <option value="">Todas las secciones</option>
+                {% for seccion in secciones_disponibles %}
+                <option value="{{ seccion.titulo }}" {% if seccion.titulo == seccion_seleccionada %}selected{% endif %}>
+                    {{ seccion.titulo }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-filter"></i>
+            <span>Tipo de control:</span>
+            <select name="tipo_control" class="form-select" onchange="this.form.edad.value=''; this.form.submit()">
+                <option value="">Todos los tipos</option>
+                {% for tipo in tipos_control_disponibles %}
+                    <option value="{{ tipo }}" {% if tipo == tipo_control_seleccionado %}selected{% endif %}>{{ tipo }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-child-reaching"></i>
+            <span>Rango etario:</span>
+            <select name="edad" class="form-select" onchange="this.form.submit()">
+                <option value="">Todos los rangos</option>
+                {% for rango in rangos_disponibles %}
+                    <option value="{{ rango }}" {% if rango == rango_seleccionado %}selected{% endif %}>{{ rango }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </form>
+</div>
+
+{% if error_lectura %}
+<div class="alert alert-danger">
+    No se pudo leer el archivo REM seleccionado: {{ error_lectura }}
+</div>
+{% endif %}
+{% for error in errores_archivos %}
+<div class="alert alert-warning">{{ error }}</div>
+{% endfor %}
+
+{% if archivo_seleccionado and detalle %}
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-file-waveform" style="color: var(--primary);"></i>
+            <span>{{ hoja_display }}</span>
+        </div>
+        <span class="badge badge-info">{{ archivo_seleccionado.get_mes_display }} {{ archivo_seleccionado.ano }}</span>
+    </div>
+    <div class="card-body">
+        <p class="text-muted">
+            Los valores se leen directamente de la planilla cargada. Cuando el Excel desglosa cada rango por sexo,
+            la tabla muestra Masculino y Femenino junto al total del rango; si el sexo solo está disponible como
+            total del control, se muestra en un resumen separado para evitar asociarlo a edades incorrectas.
+            En la sección A, los campos complementarios se presentan según sus columnas originales y separados
+            del desglose por edad.
+        </p>
+    </div>
+</div>
+
+{% for seccion in detalle.secciones %}
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-layer-group" style="color: var(--secondary);"></i>
+            <span>{{ seccion.titulo }}</span>
+        </div>
+    </div>
+    {% for tabla in seccion.tablas %}
+    <div class="card-body" style="padding-top: 0;">
+        <h3 style="font-size: 14px; margin: 12px 0;">{{ tabla.titulo }}</h3>
+        {% if tabla.es_seccion_e %}
+        <div class="table-responsive" style="margin-bottom: 16px;">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        {% for columna in tabla.columnas_demograficas %}
+                        <th style="text-align: right;">{{ columna.label }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr>
+                        {% for valor in tabla.valores_demograficos %}
+                        <td style="text-align: right;">{{ valor }}</td>
+                        {% endfor %}
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Curso</th>
+                        {% for columna in tabla.columnas_curso %}
+                        <th style="text-align: right;">{{ columna.label }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for curso in tabla.cursos %}
+                    <tr>
+                        <td>{{ curso.nombre }}</td>
+                        {% for valor in curso.valores %}
+                        <td style="text-align: right;">{{ valor }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>Total de establecimientos educacionales</th>
+                        <td colspan="5" style="text-align: right;">{{ tabla.total_establecimientos }}</td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_h %}
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th rowspan="2">Rango etario</th>
+                        {% for grupo in tabla.grupos_columnas_h %}
+                        <th colspan="{{ grupo.columnas|length }}" style="text-align: center;">{{ grupo.label }}</th>
+                        {% endfor %}
+                        {% for columna in tabla.columnas_h_adicionales %}
+                        <th rowspan="2" style="text-align: center;">{{ columna.label }}</th>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        {% for grupo in tabla.grupos_columnas_h %}
+                        {% for columna in grupo.columnas %}
+                        <th style="text-align: center;">{{ columna.label }}</th>
+                        {% endfor %}
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas %}
+                    <tr>
+                        <td>{{ fila.rango_etario }}</td>
+                        {% for valor in fila.valores %}
+                        <td style="text-align: center;">{{ valor }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>Total</th>
+                        {% for valor in tabla.totales_h %}
+                        <th style="text-align: center;">{{ valor }}</th>
+                        {% endfor %}
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_g %}
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Rango etario</th>
+                        {% for columna in tabla.columnas_g %}
+                        <th style="text-align: center;">{{ columna.label }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas %}
+                    <tr>
+                        <td>{{ fila.rango_etario }}</td>
+                        {% for valor in fila.valores %}
+                        <td style="text-align: center;">{{ valor }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th>Total</th>
+                        {% for valor in tabla.totales_g %}
+                        <th style="text-align: center;">{{ valor }}</th>
+                        {% endfor %}
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        {% else %}
+        {% for grupo in tabla.grupos_control %}
+        <div style="border: 1px solid var(--border-color); border-radius: 8px; margin: 12px 0; overflow: hidden;">
+            <div style="background: var(--primary-light); padding: 10px 14px; font-weight: 600;">
+                <i class="fas fa-stethoscope" style="color: var(--primary); margin-right: 6px;"></i>
+                {{ grupo.tipo_control }}
+            </div>
+        {% if grupo.mostrar_datos_demograficos and grupo.filas_datos_demograficos %}
+            <div style="margin: 12px; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden;">
+                <h4 style="font-size: 13px; padding: 9px 12px; background: var(--bg-main); border-bottom: 1px solid var(--border-color);">
+                    Datos únicos del control
+                </h4>
+                <div class="table-responsive">
+                    <table class="custom-table">
+                        <thead>
+                            <tr>
+                                {% for columna in grupo.columnas_datos_demograficos %}
+                                <th style="text-align: center;">{{ columna.label }}</th>
+                                {% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for fila in grupo.filas_datos_demograficos %}
+                            <tr>
+                                {% for valor in fila.valores_columnas %}
+                                <td style="text-align: center;">{{ valor }}</td>
+                                {% endfor %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        {% endif %}
+        {% if grupo.columnas_adicionales %}
+        {% for profesional in grupo.profesionales %}
+        <div style="margin: 12px; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden;">
+            <h4 style="font-size: 13px; padding: 9px 12px; background: var(--bg-main); border-bottom: 1px solid var(--border-color);">
+                Profesional: {{ profesional.nombre }}
+            </h4>
+            {% if profesional.fila_adicional %}
+            <div style="padding: 12px 12px 0;">
+                <h5 style="font-size: 12px; margin-bottom: 6px;">Desglose complementario por columnas</h5>
+                <p class="text-muted" style="margin-bottom: 10px;">
+                    Valores de columnas propias del control; no corresponden a un rango etario.
+                </p>
+                <div class="table-responsive">
+                    <table class="custom-table">
+                        <thead>
+                            <tr>
+                                {% for columna in grupo.columnas_adicionales %}
+                                <th style="text-align: center;">{{ columna.label }}</th>
+                                {% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                {% for valor in profesional.fila_adicional.valores_columnas %}
+                                <td style="text-align: center;">{{ valor }}</td>
+                                {% endfor %}
+                            </tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+            {% endif %}
+            {% if grupo.mostrar_tabla_etaria %}
+            <div class="table-responsive">
+                <table class="custom-table">
+                    <thead>
+                        <tr>
+                            <th>Rango etario</th>
+                            <th style="text-align: right;">Total del rango</th>
+                            {% if grupo.mostrar_columnas_sexo %}
+                            <th style="text-align: right;">Masculino</th>
+                            <th style="text-align: right;">Femenino</th>
+                            {% endif %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for fila in profesional.filas %}
+                        <tr>
+                            <td>{{ fila.rango_etario }}</td>
+                            <td style="text-align: right;">{{ fila.total_rango }}</td>
+                            {% if grupo.mostrar_columnas_sexo %}
+                            <td style="text-align: right;">{{ fila.masculino_rango|default:"—" }}</td>
+                            <td style="text-align: right;">{{ fila.femenino_rango|default:"—" }}</td>
+                            {% endif %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% if grupo.lugares_control %}
+        {% for lugar in grupo.lugares_control %}
+        <div style="margin: 12px; border: 1px solid var(--border-color); border-radius: 6px; overflow: hidden;">
+            <h4 style="font-size: 13px; padding: 9px 12px; background: var(--bg-main); border-bottom: 1px solid var(--border-color);">
+                {{ lugar.nombre }}
+            </h4>
+            <div class="table-responsive">
+                <table class="custom-table">
+                    <thead>
+                        <tr>
+                            <th>Rango etario</th>
+                            <th style="text-align: right;">Total del rango</th>
+                            <th style="text-align: right;">Masculino</th>
+                            <th style="text-align: right;">Femenino</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for fila in lugar.filas %}
+                        <tr>
+                            <td>{{ fila.rango_etario }}</td>
+                            <td style="text-align: right;">{{ fila.total_rango }}</td>
+                            <td style="text-align: right;">{{ fila.masculino_rango|default:"—" }}</td>
+                            <td style="text-align: right;">{{ fila.femenino_rango|default:"—" }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                        <tfoot>
+                            <tr>
+                                <th>Total</th>
+                                <th style="text-align: right;">{{ lugar.total_rango_suma }}</th>
+                                <th style="text-align: right;">{{ lugar.total_masculino_rango }}</th>
+                                <th style="text-align: right;">{{ lugar.total_femenino_rango }}</th>
+                            </tr>
+                        </tfoot>
+                </table>
+            </div>
+        </div>
+        {% endfor %}
+        {% endif %}
+        {% if grupo.mostrar_tabla_etaria %}
+        <table class="custom-table">
+            <tfoot>
+                <tr>
+                    <th>Total</th>
+                    <th style="text-align: right;">{{ grupo.total_rango_suma }}</th>
+                    {% if grupo.mostrar_columnas_sexo %}
+                    {% if grupo.tiene_desglose_sexo_etario %}
+                    <th style="text-align: right;">{{ grupo.total_masculino_rango }}</th>
+                    <th style="text-align: right;">{{ grupo.total_femenino_rango }}</th>
+                    {% else %}
+                    <th style="text-align: right;">{{ grupo.total_masculino_control }}</th>
+                    <th style="text-align: right;">{{ grupo.total_femenino_control }}</th>
+                    {% endif %}
+                    {% endif %}
+                </tr>
+            </tfoot>
+        </table>
+        {% endif %}
+        {% else %}
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        {% if not grupo.sin_profesional %}
+                        <th>Profesional</th>
+                        {% endif %}
+                        <th>Rango etario</th>
+                        <th style="text-align: right;">Total del rango</th>
+                        {% if grupo.mostrar_columnas_sexo %}
+                        <th style="text-align: right;">Masculino</th>
+                        <th style="text-align: right;">Femenino</th>
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in grupo.filas %}
+                    <tr>
+                        {% if not grupo.sin_profesional %}
+                        <td>{{ fila.profesional|default:"—" }}</td>
+                        {% endif %}
+                        <td>{{ fila.rango_etario }}</td>
+                        <td style="text-align: right;">{{ fila.total_rango }}</td>
+                        {% if grupo.mostrar_columnas_sexo %}
+                        <td style="text-align: right;">{{ fila.masculino_rango|default:"—" }}</td>
+                        <td style="text-align: right;">{{ fila.femenino_rango|default:"—" }}</td>
+                        {% endif %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+                <tfoot>
+                    <tr>
+                        <th colspan="{% if grupo.sin_profesional %}1{% else %}2{% endif %}">Total</th>
+                        <th style="text-align: right;">{{ grupo.total_rango_suma }}</th>
+                        {% if grupo.mostrar_columnas_sexo %}
+                        {% if grupo.tiene_desglose_sexo_etario %}
+                        <th style="text-align: right;">{{ grupo.total_masculino_rango }}</th>
+                        <th style="text-align: right;">{{ grupo.total_femenino_rango }}</th>
+                        {% else %}
+                        <th style="text-align: right;">{{ grupo.total_masculino_control }}</th>
+                        <th style="text-align: right;">{{ grupo.total_femenino_control }}</th>
+                        {% endif %}
+                        {% endif %}
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+        {% endif %}
+        </div>
+        {% endfor %}
+        {% endif %}
+    </div>
+    {% empty %}
+    <div class="card-body text-muted">No se detectaron tablas con columnas numéricas Total en esta sección.</div>
+    {% endfor %}
+</div>
+{% empty %}
+<div class="alert alert-warning">
+    No se detectaron secciones con tablas de datos en la hoja seleccionada.
+</div>
+{% endfor %}
+{% elif errores_archivos %}
+<div class="alert alert-warning">
+    No se encontró una planilla REM legible para mostrar. Revisa los avisos anteriores.
+</div>
+{% elif not error_lectura %}
+<div class="alert alert-warning">
+    {% if archivo_seleccionado %}
+        No se encontraron hojas REM reconocibles en el archivo seleccionado.
+    {% else %}
+        Todavía no hay archivos REM cargados para analizar.
+        <a href="{% url 'rem_subir' %}">Cargar una planilla REM</a>.
+    {% endif %}
+</div>
+{% endif %}
+{% endblock %}

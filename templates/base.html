@@ -37,6 +37,14 @@
                 <i class="fas fa-arrow-trend-up"></i>
                 <span>Comparativa Histórica</span>
             </a>
+            <a href="{% url 'rem_analisis' %}" class="nav-link {% if request.resolver_match.url_name == 'rem_analisis' %}active{% endif %}">
+                <i class="fas fa-table-cells-large"></i>
+                <span>Análisis de hojas REM</span>
+            </a>
+            <a href="{% url 'rem_progresion' %}" class="nav-link {% if request.resolver_match.url_name == 'rem_progresion' %}active{% endif %}">
+                <i class="fas fa-chart-column"></i>
+                <span>Progresión REM</span>
+            </a>
 
             {% if user.is_superuser or user.perfil.puede_cargar_rem %}
             <div class="nav-category">INGESTA DE DATOS (REM)</div>

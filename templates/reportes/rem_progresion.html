@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+
+{% block title %}Progresión REM - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Progresión de datos REM{% endblock %}
+{% block page_subtitle %}Comparación mensual de los totales informados por hoja REM{% endblock %}
+
+{% block content %}
+<div class="filter-bar">
+    <form method="get" class="filter-group">
+        <div class="filter-item">
+            <i class="fas fa-calendar"></i>
+            <span>Año:</span>
+            <select name="ano" class="form-select" onchange="this.form.hoja.value=''; this.form.submit()">
+                {% for ano in anos_disponibles %}
+                <option value="{{ ano }}" {% if ano == ano_seleccionado %}selected{% endif %}>{{ ano }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-table-cells"></i>
+            <span>Hoja REM:</span>
+            <select name="hoja" class="form-select" onchange="this.form.submit()">
+                {% for hoja in hojas %}
+                <option value="{{ hoja.codigo }}" {% if hoja.codigo == hoja_seleccionada %}selected{% endif %}>
+                    {{ hoja.titulo }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+    </form>
+</div>
+
+{% for error in errores_lectura %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endfor %}
+
+{% if hoja_seleccionada %}
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-chart-column" style="color: var(--primary);"></i>
+            <span>Progresión mensual: {{ hoja_display }}</span>
+        </div>
+        <span class="badge badge-info">{{ ano_seleccionado }}</span>
+    </div>
+    <div class="card-body">
+        <p class="text-muted" style="margin-bottom: 16px;">
+            El gráfico suma los valores de la columna Total cuando la hoja tiene formato estándar. En hojas sin ese
+            formato, usa los valores numéricos identificados junto a una etiqueta. Se omite la fila resumen «TOTAL»
+            cuando hay filas de detalle. La suma es referencial y no representa necesariamente personas únicas.
+        </p>
+        {% if chart_labels %}
+        <div style="height: 360px; position: relative;">
+            <canvas id="chartProgresionRem"></canvas>
+        </div>
+        {% else %}
+        <div class="alert alert-warning">No hay archivos mensuales disponibles para este año.</div>
+        {% endif %}
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">
+            <i class="fas fa-table-list" style="color: var(--secondary);"></i>
+            <span>Archivos considerados</span>
+        </div>
+    </div>
+    <div class="card-body" style="padding: 0;">
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Mes</th>
+                        <th>Archivo utilizado</th>
+                        <th style="text-align: right;">Suma informada</th>
+                        <th>Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in detalle_mensual %}
+                    <tr>
+                        <td>{{ fila.mes }}</td>
+                        <td>{{ fila.archivo }}</td>
+                        <td style="text-align: right;">{{ fila.total|default:"—" }}</td>
+                        <td>{{ fila.estado }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr>
+                        <td colspan="4" class="text-muted" style="text-align: center; padding: 28px;">
+                            No hay datos de esta hoja REM en los archivos del año seleccionado.
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% elif not errores_lectura %}
+<div class="alert alert-warning">
+    {% if ano_seleccionado %}
+        No se encontraron hojas REM reconocibles en los archivos cargados para {{ ano_seleccionado }}.
+    {% else %}
+        Todavía no hay archivos REM cargados para consultar.
+    {% endif %}
+</div>
+{% endif %}
+
+{{ chart_labels|json_script:"rem-chart-labels" }}
+{{ chart_totales|json_script:"rem-chart-totales" }}
+{% endblock %}
+
+{% block extra_js %}
+{% if hoja_seleccionada and chart_labels %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const labels = JSON.parse(document.getElementById('rem-chart-labels').textContent);
+    const values = JSON.parse(document.getElementById('rem-chart-totales').textContent);
+    const canvas = document.getElementById('chartProgresionRem');
+    if (!canvas) return;
+
+    new Chart(canvas, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [{
+                label: 'Suma de valores informados',
+                data: values,
+                backgroundColor: '#0284c7',
+                borderRadius: 6
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            scales: {
+                y: {
+                    beginAtZero: true,
+                    ticks: { precision: 0 }
+                }
+            },
+            plugins: {
+                legend: { position: 'bottom' }
+            }
+        }
+    });
+});
+</script>
+{% endif %}
+{% endblock %}

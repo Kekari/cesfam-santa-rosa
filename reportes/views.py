@@ -1,17 +1,79 @@
 import csv
-from decimal import Decimal
+import re
+import unicodedata
+from zipfile import BadZipFile
+from decimal import Decimal, InvalidOperation
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
-from django.http import HttpResponse, JsonResponse
-from django.db.models import Avg, Count, Q
+from django.http import Http404, HttpResponse, JsonResponse
+from django.db.models import Avg, Q
 from django.utils import timezone
 import openpyxl
+from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
 from metas.models import ProgramaSalud, MetaSanitaria, IndicadorMeta
 from rem_loader.models import RegistroMedicionREM, ArchivoREM
+from rem_loader.analysis import analizar_archivo, listar_hojas_archivo
 from auditoria.models import registrar_evento
+
+
+MESES_REM = [
+    (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
+    (5, 'Mayo'), (6, 'Junio'), (7, 'Julio'), (8, 'Agosto'),
+    (9, 'Septiembre'), (10, 'Octubre'), (11, 'Noviembre'), (12, 'Diciembre')
+]
+
+
+def _normalizar_rango_rem(value):
+    normalized = unicodedata.normalize('NFKD', value)
+    return ''.join(
+        character for character in normalized
+        if not unicodedata.combining(character) and character.isalnum()
+    ).upper()
+
+
+def _rangos_seccion_rem(section_title, section_ranges, all_ranges):
+    section_match = re.match(
+        r'^SECCI[OÓ]N\s+([A-H])\b',
+        unicodedata.normalize('NFKC', section_title).upper(),
+    )
+    section_code = section_match.group(1) if section_match else ''
+    if section_code in {'G', 'H'}:
+        return section_ranges
+    boundaries = {
+        'A': ('MENOSDE4ANOS', '80YMASANOS'),
+        'B': ('MENOSDE1MES', '80YMASANOS'),
+        'C': ('04ANOS', '80YMASANOS'),
+        'D': ('1014ANOS', '1519ANOS'),
+        'F': ('1519ANOS', '80YMASANOS'),
+    }
+    if section_code not in boundaries:
+        return []
+
+    start_marker, end_marker = boundaries[section_code]
+    candidates = section_ranges or all_ranges
+    normalized_ranges = [_normalizar_rango_rem(value) for value in candidates]
+
+    start_index = next(
+        (
+            index for index, value in enumerate(normalized_ranges)
+            if value.startswith(start_marker)
+        ),
+        None,
+    )
+    end_index = next(
+        (
+            index for index, value in enumerate(normalized_ranges)
+            if value.startswith(end_marker)
+        ),
+        None,
+    )
+    if start_index is None or end_index is None or end_index < start_index:
+        return []
+    return candidates[start_index:end_index + 1]
+
 
 @login_required
 def dashboard_view(request):
@@ -91,11 +153,7 @@ def dashboard_view(request):
     if not anos_disponibles:
         anos_disponibles = [2026, 2025]
 
-    meses_lista = [
-        (1, 'Enero'), (2, 'Febrero'), (3, 'Marzo'), (4, 'Abril'),
-        (5, 'Mayo'), (6, 'Junio'), (7, 'Julio'), (8, 'Agosto'),
-        (9, 'Septiembre'), (10, 'Octubre'), (11, 'Noviembre'), (12, 'Diciembre')
-    ]
+    meses_lista = MESES_REM
 
     context = {
         'mediciones': mediciones_qs,
@@ -119,6 +177,509 @@ def dashboard_view(request):
         'tendencia_valores': tendencia_valores,
     }
     return render(request, 'reportes/dashboard.html', context)
+
+
+@login_required
+def rem_analisis_view(request):
+    archivos = list(ArchivoREM.objects.order_by('-subido_el', '-id'))
+    archivo_id = request.GET.get('archivo')
+    if archivo_id:
+        if not archivo_id.isdigit():
+            raise Http404("El identificador del archivo REM no es válido.")
+        archivo = next((item for item in archivos if item.id == int(archivo_id)), None)
+        if archivo is None:
+            raise Http404("No existe el archivo REM seleccionado.")
+    else:
+        archivo = None
+
+    hojas = []
+    hoja_seleccionada = ''
+    detalle = None
+    error_lectura = ''
+    errores_archivos = []
+    rango_seleccionado = request.GET.get('edad', '')
+    tipo_control_seleccionado = request.GET.get('tipo_control', '')
+    seccion_seleccionada = request.GET.get('seccion', '')
+    secciones_disponibles = []
+    rangos_disponibles = []
+    tipos_control_disponibles = []
+    if archivo_id:
+        try:
+            if not archivo.archivo.storage.exists(archivo.archivo.name):
+                raise FileNotFoundError(f"No existe el archivo guardado para {archivo.nombre_original}.")
+            hojas = listar_hojas_archivo(archivo)
+        except (OSError, BadZipFile, InvalidFileException) as exc:
+            error_lectura = str(exc)
+            hojas = []
+    else:
+        for candidato in archivos:
+            if not candidato.archivo.storage.exists(candidato.archivo.name):
+                errores_archivos.append(
+                    f"No existe el archivo guardado para {candidato.nombre_original}."
+                )
+                continue
+            try:
+                hojas_candidato = listar_hojas_archivo(candidato)
+            except (OSError, BadZipFile, InvalidFileException) as exc:
+                errores_archivos.append(f"No se pudo leer {candidato.nombre_original}: {exc}")
+                continue
+            if hojas_candidato:
+                archivo = candidato
+                hojas = hojas_candidato
+                break
+            errores_archivos.append(
+                f"{candidato.nombre_original} no contiene hojas REM reconocibles."
+            )
+
+    if archivo_id and not error_lectura and not hojas:
+        errores_archivos.append(
+            f"{archivo.nombre_original} no contiene hojas REM reconocibles."
+        )
+
+    if archivo and hojas:
+        codigos_hojas = {hoja['codigo'] for hoja in hojas}
+        hoja_seleccionada = request.GET.get('hoja', '')
+        if hoja_seleccionada and hoja_seleccionada not in codigos_hojas:
+            raise Http404("La hoja REM seleccionada no existe en este archivo.")
+        if not hoja_seleccionada:
+            hoja_seleccionada = hojas[0]['codigo']
+
+        try:
+            detalle = analizar_archivo(archivo, hoja_seleccionada)
+        except (OSError, BadZipFile, InvalidFileException) as exc:
+            error_lectura = str(exc)
+            detalle = None
+        else:
+            all_ranges = detalle['rangos_etarios']
+            seccion_rangos = {}
+            control_rangos = {}
+            control_secciones = {}
+            for seccion in detalle['secciones']:
+                rangos_seccion = list(dict.fromkeys(
+                    fila['rango_etario']
+                    for tabla in seccion['tablas']
+                    for fila in tabla['filas']
+                    if fila['rango_etario'] != 'Sin desglose etario'
+                ))
+                rangos_filtrados = _rangos_seccion_rem(
+                    seccion['titulo'],
+                    rangos_seccion,
+                    all_ranges,
+                )
+                seccion_rangos[seccion['titulo']] = rangos_filtrados
+                tipos_seccion = list(dict.fromkeys(
+                    fila['tipo_control']
+                    for tabla in seccion['tablas']
+                    for fila in tabla['filas']
+                ))
+                secciones_disponibles.append({
+                    'titulo': seccion['titulo'],
+                    'tipos_control': tipos_seccion,
+                    'rangos_etarios': rangos_filtrados,
+                })
+                for tipo in tipos_seccion:
+                    control_key = (seccion['titulo'], tipo)
+                    control_rangos[control_key] = rangos_filtrados
+                    control_secciones.setdefault(tipo, []).append(seccion['titulo'])
+
+            if seccion_seleccionada and seccion_seleccionada not in seccion_rangos:
+                raise Http404("La sección seleccionada no existe en esta hoja REM.")
+
+            if seccion_seleccionada:
+                tipos_control_disponibles = next(
+                    item['tipos_control']
+                    for item in secciones_disponibles
+                    if item['titulo'] == seccion_seleccionada
+                )
+                rangos_disponibles = seccion_rangos[seccion_seleccionada]
+                if tipo_control_seleccionado:
+                    if tipo_control_seleccionado not in tipos_control_disponibles:
+                        raise Http404("El tipo de control seleccionado no existe en esta sección REM.")
+                    rangos_disponibles = control_rangos[
+                        (seccion_seleccionada, tipo_control_seleccionado)
+                    ]
+            else:
+                tipos_control_disponibles = list(dict.fromkeys(
+                    tipo
+                    for item in secciones_disponibles
+                    for tipo in item['tipos_control']
+                ))
+                if tipo_control_seleccionado and tipo_control_seleccionado not in tipos_control_disponibles:
+                    raise Http404("El tipo de control seleccionado no existe en esta hoja REM.")
+                rangos_disponibles = list(dict.fromkeys(
+                    rango
+                    for item in secciones_disponibles
+                    for rango in item['rangos_etarios']
+                ))
+                if tipo_control_seleccionado:
+                    rangos_disponibles = list(dict.fromkeys(
+                        rango
+                        for titulo in control_secciones[tipo_control_seleccionado]
+                        for rango in control_rangos[(titulo, tipo_control_seleccionado)]
+                    ))
+
+            if rango_seleccionado and rango_seleccionado not in rangos_disponibles:
+                raise Http404("El rango etario seleccionado no existe en la sección o tipo de control.")
+
+            for seccion in detalle['secciones']:
+                if seccion_seleccionada and seccion['titulo'] != seccion_seleccionada:
+                    continue
+                for tabla in seccion['tablas']:
+                    tabla['filas'] = [
+                        fila for fila in tabla['filas']
+                        if (not tipo_control_seleccionado or fila['tipo_control'] == tipo_control_seleccionado)
+                        and (not rango_seleccionado or fila['rango_etario'] == rango_seleccionado)
+                    ]
+                    if rango_seleccionado and (
+                        tabla.get('es_seccion_g') or tabla.get('es_seccion_h')
+                    ):
+                        total_field = 'totales_g' if tabla.get('es_seccion_g') else 'totales_h'
+                        column_field = 'columnas_g' if tabla.get('es_seccion_g') else 'columnas_h'
+                        tabla[total_field] = [
+                            format(
+                                sum(
+                                    (
+                                        Decimal(fila['valores'][index])
+                                        for fila in tabla['filas']
+                                        if fila['valores'][index] not in (None, '—')
+                                    ),
+                                    Decimal('0'),
+                                ).normalize(),
+                                'f',
+                            )
+                            for index in range(len(tabla[column_field]))
+                        ]
+                    tabla['desglose_demografico'] = [
+                        fila for fila in tabla.get('desglose_demografico', [])
+                        if not tipo_control_seleccionado or fila['tipo_control'] == tipo_control_seleccionado
+                    ]
+                    tabla['filas_adicionales'] = [
+                        fila for fila in tabla.get('filas_adicionales', [])
+                        if not tipo_control_seleccionado or fila['tipo_control'] == tipo_control_seleccionado
+                    ]
+                    tabla['cursos'] = [
+                        curso for curso in tabla.get('cursos', [])
+                        if not tipo_control_seleccionado
+                        or curso['tipo_control'] == tipo_control_seleccionado
+                    ]
+                    tabla['lugares_control'] = [
+                        {
+                            **lugar,
+                            'filas': [
+                                fila for fila in lugar['filas']
+                                if not rango_seleccionado
+                                or fila['rango_etario'] == rango_seleccionado
+                            ],
+                        }
+                        for lugar in tabla.get('lugares_control', [])
+                        if any(
+                            not rango_seleccionado
+                            or fila['rango_etario'] == rango_seleccionado
+                            for fila in lugar['filas']
+                        )
+                    ]
+                    for lugar in tabla['lugares_control']:
+                        for field, key in (
+                            ('total_rango', 'total_rango_suma'),
+                            ('masculino_rango', 'total_masculino_rango'),
+                            ('femenino_rango', 'total_femenino_rango'),
+                        ):
+                            total_lugar = sum(
+                                (
+                                    Decimal(fila[field])
+                                    for fila in lugar['filas']
+                                    if fila.get(field) not in (None, '—')
+                                ),
+                                Decimal('0'),
+                            )
+                            lugar[key] = format(total_lugar.normalize(), 'f')
+                seccion['tablas'] = [
+                    tabla for tabla in seccion['tablas'] if tabla['filas']
+                ]
+            if seccion_seleccionada:
+                detalle['secciones'] = [
+                    seccion for seccion in detalle['secciones']
+                    if seccion['titulo'] == seccion_seleccionada
+                ]
+            else:
+                detalle['secciones'] = [
+                    seccion for seccion in detalle['secciones'] if seccion['tablas']
+                ]
+
+            for seccion in detalle['secciones']:
+                for tabla in seccion['tablas']:
+                    grupos_control = []
+                    grupos_por_tipo = {}
+                    for fila in tabla['filas']:
+                        tipo_control = fila['tipo_control']
+                        if tipo_control not in grupos_por_tipo:
+                            filas_adicionales = [
+                                fila_adicional for fila_adicional
+                                in tabla.get('filas_adicionales', [])
+                                if fila_adicional['tipo_control'] == tipo_control
+                            ]
+                            grupo = {
+                                'tipo_control': tipo_control,
+                                'filas': [],
+                                'lugares_control': tabla.get('lugares_control', []),
+                                'mostrar_tabla_etaria': tabla.get('mostrar_tabla_etaria', True),
+                                'mostrar_datos_demograficos': tabla.get('es_seccion_f', False),
+                                'sin_profesional': tabla.get('es_seccion_f', False),
+                                'columnas_datos_demograficos': (
+                                    tabla.get('columnas_adicionales', [])
+                                    if tabla.get('es_seccion_f', False) and filas_adicionales
+                                    else []
+                                ),
+                                'filas_datos_demograficos': filas_adicionales,
+                                'columnas_adicionales': (
+                                    tabla.get('columnas_adicionales', [])
+                                    if filas_adicionales and not tabla.get('es_seccion_f', False)
+                                    else []
+                                ),
+                                'filas_adicionales': filas_adicionales,
+                                'totales_sexo_por_profesional': {},
+                                'total_masculino_rango': Decimal('0'),
+                                'total_femenino_rango': Decimal('0'),
+                                'total_masculino_control': Decimal('0'),
+                                'total_femenino_control': Decimal('0'),
+                                'mostrar_columnas_sexo': False,
+                                'tiene_desglose_sexo_etario': False,
+                            }
+                            grupos_por_tipo[tipo_control] = grupo
+                            grupos_control.append(grupo)
+                        grupo = grupos_por_tipo[tipo_control]
+                        grupo['filas'].append(fila)
+                        nombre_profesional = fila['profesional'] or '—'
+                        if (
+                            nombre_profesional not in grupo['totales_sexo_por_profesional']
+                            and (
+                                fila.get('masculino_total') is not None
+                                or fila.get('femenino_total') is not None
+                            )
+                        ):
+                            grupo['mostrar_columnas_sexo'] = True
+                            grupo['totales_sexo_por_profesional'][nombre_profesional] = {
+                                'profesional': nombre_profesional,
+                                'masculino': fila.get('masculino_total') or '0',
+                                'femenino': fila.get('femenino_total') or '0',
+                            }
+                        if fila.get('tiene_desglose_sexo_etario'):
+                            grupo['mostrar_columnas_sexo'] = True
+                            grupo['tiene_desglose_sexo_etario'] = True
+                            if fila.get('masculino_rango') is not None:
+                                grupo['total_masculino_rango'] += Decimal(fila['masculino_rango'])
+                            if fila.get('femenino_rango') is not None:
+                                grupo['total_femenino_rango'] += Decimal(fila['femenino_rango'])
+                        try:
+                            valor_rango = Decimal(fila['total_rango'])
+                        except (InvalidOperation, TypeError):
+                            continue
+                        grupo['total_rango_suma'] = (
+                            grupo.get('total_rango_suma', Decimal('0')) + valor_rango
+                        )
+                    tabla['grupos_control'] = grupos_control
+
+                for tabla in seccion['tablas']:
+                    for grupo in tabla['grupos_control']:
+                        total = grupo.get('total_rango_suma')
+                        grupo['total_rango_suma'] = (
+                            format(total.normalize(), 'f') if total is not None else '—'
+                        )
+                        grupo['totales_sexo_por_profesional'] = list(
+                            grupo['totales_sexo_por_profesional'].values()
+                        )
+                        grupo['total_masculino_control'] = sum(
+                            (
+                                Decimal(fila['masculino'])
+                                for fila in grupo['totales_sexo_por_profesional']
+                            ),
+                            Decimal('0'),
+                        )
+                        grupo['total_femenino_control'] = sum(
+                            (
+                                Decimal(fila['femenino'])
+                                for fila in grupo['totales_sexo_por_profesional']
+                            ),
+                            Decimal('0'),
+                        )
+                        grupo['total_masculino_control'] = format(
+                            grupo['total_masculino_control'].normalize(),
+                            'f',
+                        )
+                        grupo['total_femenino_control'] = format(
+                            grupo['total_femenino_control'].normalize(),
+                            'f',
+                        )
+                        grupo['total_masculino_rango'] = format(
+                            grupo['total_masculino_rango'].normalize(),
+                            'f',
+                        )
+                        grupo['total_femenino_rango'] = format(
+                            grupo['total_femenino_rango'].normalize(),
+                            'f',
+                        )
+                        if not grupo['columnas_adicionales']:
+                            continue
+
+                        profesionales = []
+                        profesionales_por_nombre = {}
+                        filas_adicionales_por_profesional = {
+                            fila['profesional']: fila
+                            for fila in grupo['filas_adicionales']
+                        }
+                        for fila in grupo['filas']:
+                            nombre = fila['profesional'] or '—'
+                            if nombre not in profesionales_por_nombre:
+                                profesional = {
+                                    'nombre': nombre,
+                                    'filas': [],
+                                    'fila_adicional': filas_adicionales_por_profesional.get(nombre),
+                                }
+                                profesionales_por_nombre[nombre] = profesional
+                                profesionales.append(profesional)
+                            profesionales_por_nombre[nombre]['filas'].append(fila)
+                        grupo['profesionales'] = profesionales
+
+    hoja_display = next(
+        (hoja['titulo'] for hoja in hojas if hoja['codigo'] == hoja_seleccionada),
+        hoja_seleccionada,
+    )
+    return render(request, 'reportes/rem_analisis.html', {
+        'archivos': archivos,
+        'archivo_seleccionado': archivo,
+        'hojas': hojas,
+        'hoja_seleccionada': hoja_seleccionada,
+        'hoja_display': hoja_display,
+        'detalle': detalle,
+        'rango_seleccionado': rango_seleccionado,
+        'tipo_control_seleccionado': tipo_control_seleccionado,
+        'seccion_seleccionada': seccion_seleccionada,
+        'secciones_disponibles': secciones_disponibles,
+        'rangos_disponibles': rangos_disponibles,
+        'tipos_control_disponibles': tipos_control_disponibles,
+        'error_lectura': error_lectura,
+        'errores_archivos': errores_archivos,
+    })
+
+
+@login_required
+def rem_progresion_view(request):
+    archivos_disponibles = ArchivoREM.objects.order_by('-ano', '-mes', '-subido_el', '-id')
+    anos_disponibles = sorted(
+        set(archivos_disponibles.values_list('ano', flat=True)),
+        reverse=True,
+    )
+    ano_seleccionado = request.GET.get('ano', '')
+    if ano_seleccionado:
+        if not ano_seleccionado.isdigit() or int(ano_seleccionado) not in anos_disponibles:
+            raise Http404("El año seleccionado no tiene archivos REM cargados.")
+        ano_seleccionado = int(ano_seleccionado)
+    elif anos_disponibles:
+        ano_seleccionado = anos_disponibles[0]
+    else:
+        ano_seleccionado = None
+
+    hojas = []
+    hoja_seleccionada = ''
+    detalle_mensual = []
+    chart_labels = []
+    chart_totales = []
+    errores_lectura = []
+
+    archivos_ano = list(archivos_disponibles.filter(ano=ano_seleccionado)) if ano_seleccionado else []
+
+    for archivo in archivos_ano:
+        if not archivo.archivo.storage.exists(archivo.archivo.name):
+            errores_lectura.append(
+                f"No existe el archivo guardado para {archivo.nombre_original}."
+            )
+            continue
+        try:
+            hojas_candidato = listar_hojas_archivo(archivo)
+        except (OSError, BadZipFile, InvalidFileException) as exc:
+            errores_lectura.append(f"No se pudo leer {archivo.nombre_original}: {exc}")
+            continue
+        if hojas_candidato:
+            hojas = hojas_candidato
+            break
+        errores_lectura.append(
+            f"{archivo.nombre_original} no contiene hojas REM reconocibles."
+        )
+
+    codigos_hojas = {hoja['codigo'] for hoja in hojas}
+    hoja_seleccionada = request.GET.get('hoja', '')
+    if hoja_seleccionada and hoja_seleccionada not in codigos_hojas:
+        raise Http404("La hoja REM seleccionada no existe en el archivo de referencia.")
+    if not hoja_seleccionada and hojas:
+        hoja_seleccionada = hojas[0]['codigo']
+
+    meses_nombres = dict(MESES_REM)
+    hoja_display = next(
+        (hoja['titulo'] for hoja in hojas if hoja['codigo'] == hoja_seleccionada),
+        hoja_seleccionada,
+    )
+    if hoja_seleccionada:
+        for mes in range(1, 13):
+            mes_archivos = [
+                archivo for archivo in archivos_ano
+                if archivo.mes == mes
+            ]
+            chart_labels.append(meses_nombres[mes])
+            if not mes_archivos:
+                detalle_mensual.append({
+                    'mes': meses_nombres[mes],
+                    'archivo': '—',
+                    'total': None,
+                    'estado': 'Sin archivo cargado para este mes.',
+                })
+                chart_totales.append(None)
+                continue
+
+            detalle = None
+            archivo_utilizado = None
+            errores_mes = []
+            for archivo in mes_archivos:
+                try:
+                    detalle = analizar_archivo(archivo, hoja_seleccionada)
+                except ValueError:
+                    errores_mes.append(
+                        f"{archivo.nombre_original}: no contiene la hoja {hoja_seleccionada}."
+                    )
+                except (OSError, BadZipFile, InvalidFileException) as exc:
+                    errores_mes.append(f"{archivo.nombre_original}: no se pudo leer ({exc}).")
+                else:
+                    archivo_utilizado = archivo
+                    break
+
+            if detalle is None:
+                detalle_mensual.append({
+                    'mes': meses_nombres[mes],
+                    'archivo': ' / '.join(archivo.nombre_original for archivo in mes_archivos),
+                    'total': None,
+                    'estado': ' '.join(errores_mes),
+                })
+                chart_totales.append(None)
+            else:
+                total = detalle['total_suma']
+                detalle_mensual.append({
+                    'mes': meses_nombres[mes],
+                    'archivo': archivo_utilizado.nombre_original,
+                    'total': total,
+                    'estado': 'OK' if total is not None else 'No se encontraron filas numéricas con total.',
+                })
+                chart_totales.append(float(total) if total is not None else None)
+
+    return render(request, 'reportes/rem_progresion.html', {
+        'anos_disponibles': anos_disponibles,
+        'ano_seleccionado': ano_seleccionado,
+        'hojas': hojas,
+        'hoja_seleccionada': hoja_seleccionada,
+        'hoja_display': hoja_display,
+        'detalle_mensual': detalle_mensual,
+        'chart_labels': chart_labels,
+        'chart_totales': chart_totales,
+        'errores_lectura': errores_lectura,
+    })
 
 
 @login_required
