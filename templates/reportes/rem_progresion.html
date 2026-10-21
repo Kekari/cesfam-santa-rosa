@@ -2,27 +2,53 @@
 
 {% block title %}Progresión REM - CESFAM Santa Rosa{% endblock %}
 {% block page_title %}Progresión de datos REM{% endblock %}
-{% block page_subtitle %}Comparación mensual de los totales informados por hoja REM{% endblock %}
+{% block page_subtitle %}Metas y avance mensual por hoja, sección y tipo de control{% endblock %}
 
 {% block content %}
 <div class="filter-bar">
-    <form method="get" class="filter-group">
+    <form method="get" class="filter-group" id="remProgressionFilters">
         <div class="filter-item">
-            <i class="fas fa-calendar"></i>
-            <span>Año:</span>
-            <select name="ano" class="form-select" onchange="this.form.hoja.value=''; this.form.submit()">
-                {% for ano in anos_disponibles %}
-                <option value="{{ ano }}" {% if ano == ano_seleccionado %}selected{% endif %}>{{ ano }}</option>
+            <i class="fas fa-file-excel"></i>
+            <span>Archivo:</span>
+            <select name="archivo" class="form-select" onchange="this.form.hoja.value=''; this.form.seccion.value=''; this.form.tipo_control.value=''; this.form.submit()">
+                {% for archivo in archivos %}
+                <option value="{{ archivo.id }}" {% if archivo_seleccionado and archivo.id == archivo_seleccionado.id %}selected{% endif %}>
+                    {{ archivo.nombre_original }} — {{ archivo.get_mes_display }} {{ archivo.ano }}
+                </option>
                 {% endfor %}
             </select>
         </div>
         <div class="filter-item">
             <i class="fas fa-table-cells"></i>
             <span>Hoja REM:</span>
-            <select name="hoja" class="form-select" onchange="this.form.submit()">
+            <select name="hoja" class="form-select" onchange="this.form.seccion.value=''; this.form.tipo_control.value=''; this.form.submit()">
                 {% for hoja in hojas %}
                 <option value="{{ hoja.codigo }}" {% if hoja.codigo == hoja_seleccionada %}selected{% endif %}>
                     {{ hoja.titulo }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-layer-group"></i>
+            <span>Sección REM:</span>
+            <select name="seccion" class="form-select" onchange="this.form.tipo_control.value=''; this.form.submit()">
+                <option value="">Todas las secciones</option>
+                {% for seccion in secciones_disponibles %}
+                <option value="{{ seccion.titulo }}" {% if seccion.titulo == seccion_seleccionada %}selected{% endif %}>
+                    {{ seccion.titulo }}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-filter"></i>
+            <span>Tipo de control:</span>
+            <select name="tipo_control" class="form-select" onchange="this.form.submit()">
+                <option value="">Todos los tipos</option>
+                {% for tipo in tipos_control_disponibles %}
+                <option value="{{ tipo }}" {% if tipo == tipo_control_seleccionado %}selected{% endif %}>
+                    {{ tipo }}
                 </option>
                 {% endfor %}
             </select>
@@ -33,119 +59,106 @@
 {% for error in errores_lectura %}
 <div class="alert alert-danger">{{ error }}</div>
 {% endfor %}
+{% if error_meta %}
+<div class="alert alert-danger">{{ error_meta }}</div>
+{% endif %}
 
-{% if hoja_seleccionada %}
+{% if archivo_seleccionado and hoja_seleccionada %}
 <div class="card">
     <div class="card-header">
         <div class="card-title">
-            <i class="fas fa-chart-column" style="color: var(--primary);"></i>
-            <span>Progresión mensual: {{ hoja_display }}</span>
+            <i class="fas fa-bullseye" style="color: var(--primary);"></i>
+            <span>Metas mensuales y avance</span>
         </div>
-        <span class="badge badge-info">{{ ano_seleccionado }}</span>
+        <span class="badge badge-info">{{ archivo_seleccionado.get_mes_display }} {{ archivo_seleccionado.ano }}</span>
     </div>
     <div class="card-body">
-        <p class="text-muted" style="margin-bottom: 16px;">
-            El gráfico suma los valores de la columna Total cuando la hoja tiene formato estándar. En hojas sin ese
-            formato, usa los valores numéricos identificados junto a una etiqueta. Se omite la fila resumen «TOTAL»
-            cuando hay filas de detalle. La suma es referencial y no representa necesariamente personas únicas.
+        <p class="text-muted">
+            Se muestran las secciones y tipos de control disponibles en la hoja seleccionada.
+            Define una meta para el mes del archivo; el porcentaje compara el total informado ese mes con esa meta,
+            sin acumular otros meses ni rangos etarios.
         </p>
-        {% if chart_labels %}
-        <div style="height: 360px; position: relative;">
-            <canvas id="chartProgresionRem"></canvas>
-        </div>
-        {% else %}
-        <div class="alert alert-warning">No hay archivos mensuales disponibles para este año.</div>
-        {% endif %}
     </div>
 </div>
 
+{% regroup progresiones by seccion as secciones_progresion %}
+{% for grupo in secciones_progresion %}
 <div class="card">
     <div class="card-header">
         <div class="card-title">
-            <i class="fas fa-table-list" style="color: var(--secondary);"></i>
-            <span>Archivos considerados</span>
+            <i class="fas fa-layer-group" style="color: var(--secondary);"></i>
+            <span>{{ grupo.grouper }}</span>
         </div>
     </div>
-    <div class="card-body" style="padding: 0;">
-        <div class="table-responsive">
-            <table class="custom-table">
-                <thead>
-                    <tr>
-                        <th>Mes</th>
-                        <th>Archivo utilizado</th>
-                        <th style="text-align: right;">Suma informada</th>
-                        <th>Estado</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    {% for fila in detalle_mensual %}
-                    <tr>
-                        <td>{{ fila.mes }}</td>
-                        <td>{{ fila.archivo }}</td>
-                        <td style="text-align: right;">{{ fila.total|default:"—" }}</td>
-                        <td>{{ fila.estado }}</td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="4" class="text-muted" style="text-align: center; padding: 28px;">
-                            No hay datos de esta hoja REM en los archivos del año seleccionado.
-                        </td>
-                    </tr>
-                    {% endfor %}
-                </tbody>
-            </table>
+    {% for item in grupo.list %}
+    <div class="card-body" style="border-top: 1px solid var(--border-color);">
+        <h3 style="font-size: 15px; margin-bottom: 14px;">{{ item.tipo_control }}</h3>
+        <form id="{{ item.form_id }}" method="post" class="filter-group">
+            {% csrf_token %}
+            <input type="hidden" name="archivo" value="{{ archivo_seleccionado.id }}">
+            <input type="hidden" name="hoja" value="{{ hoja_seleccionada }}">
+            <input type="hidden" name="seccion" value="{{ seccion_seleccionada }}">
+            <input type="hidden" name="tipo_control" value="{{ tipo_control_seleccionado }}">
+            <input type="hidden" name="meta_seccion" value="{{ item.seccion }}">
+            <input type="hidden" name="meta_tipo_control" value="{{ item.tipo_control }}">
+            <div class="filter-item">
+                <label for="meta-{{ item.form_id }}">Meta mensual:</label>
+                <input id="meta-{{ item.form_id }}" name="valor_meta" type="number" min="0.01" step="0.01"
+                       class="form-control" value="{{ item.meta|default_if_none:'' }}" required>
+            </div>
+            <button type="submit" class="btn btn-primary">
+                <i class="fas fa-save"></i> Guardar meta
+            </button>
+        </form>
+        <div class="stats-grid" style="margin: 18px 0;">
+            <div class="stat-card">
+                <div class="stat-value">{{ item.total|floatformat:-2 }}</div>
+                <div class="stat-label">Total del mes</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">{% if item.meta != None %}{{ item.meta|floatformat:-2 }}{% else %}—{% endif %}</div>
+                <div class="stat-label">Meta para {{ mes_display }}</div>
+            </div>
+            <div class="stat-card">
+                <div class="stat-value">{% if item.porcentaje != None %}{{ item.porcentaje|floatformat:1 }}%{% else %}—{% endif %}</div>
+                <div class="stat-label">Avance mensual</div>
+            </div>
         </div>
+        {% if item.meta != None %}
+        <div id="{{ item.chart_id }}" class="rem-progress-track" role="progressbar"
+             aria-valuemin="0" aria-valuemax="100"
+             aria-valuenow="{{ item.ancho_avance|floatformat:1 }}"
+             aria-label="Realizado {{ item.total }} de una meta de {{ item.meta }}: {{ item.porcentaje|floatformat:1 }} por ciento"
+        >
+            <div class="rem-progress-fill" style="width: {{ item.ancho_avance|floatformat:'2u' }}%;"></div>
+        </div>
+        <div style="max-width: 700px; display: flex; justify-content: space-between; margin-top: 6px; font-weight: 700;">
+            <span>{{ item.porcentaje|floatformat:0 }}% de avance</span>
+            <span>{{ item.total|floatformat:-2 }} / {{ item.meta|floatformat:-2 }}</span>
+        </div>
+        <div class="text-muted" style="margin-top: 8px;">
+            Realizado: {{ item.total|floatformat:-2 }} de {{ item.meta|floatformat:-2 }} (meta)
+        </div>
+        {% else %}
+        <div class="alert alert-info">Ingresa la meta mensual de este tipo de control para visualizar su gráfico de avance.</div>
+        {% endif %}
     </div>
+    {% empty %}
+    <div class="card-body">
+        <div class="alert alert-warning">No hay datos para las secciones y filtros seleccionados.</div>
+    </div>
+    {% endfor %}
 </div>
-{% elif not errores_lectura %}
+{% empty %}
 <div class="alert alert-warning">
-    {% if ano_seleccionado %}
-        No se encontraron hojas REM reconocibles en los archivos cargados para {{ ano_seleccionado }}.
+    {% if errores_lectura %}
+        No se pudo preparar el análisis del archivo REM seleccionado.
+    {% elif archivos %}
+        No se encontraron controles disponibles en la hoja REM seleccionada.
     {% else %}
         Todavía no hay archivos REM cargados para consultar.
     {% endif %}
 </div>
-{% endif %}
-
-{{ chart_labels|json_script:"rem-chart-labels" }}
-{{ chart_totales|json_script:"rem-chart-totales" }}
-{% endblock %}
-
-{% block extra_js %}
-{% if hoja_seleccionada and chart_labels %}
-<script>
-document.addEventListener('DOMContentLoaded', function() {
-    const labels = JSON.parse(document.getElementById('rem-chart-labels').textContent);
-    const values = JSON.parse(document.getElementById('rem-chart-totales').textContent);
-    const canvas = document.getElementById('chartProgresionRem');
-    if (!canvas) return;
-
-    new Chart(canvas, {
-        type: 'bar',
-        data: {
-            labels: labels,
-            datasets: [{
-                label: 'Suma de valores informados',
-                data: values,
-                backgroundColor: '#0284c7',
-                borderRadius: 6
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            scales: {
-                y: {
-                    beginAtZero: true,
-                    ticks: { precision: 0 }
-                }
-            },
-            plugins: {
-                legend: { position: 'bottom' }
-            }
-        }
-    });
-});
-</script>
+{% endfor %}
 {% endif %}
 {% endblock %}

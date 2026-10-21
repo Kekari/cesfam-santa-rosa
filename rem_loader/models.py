@@ -68,3 +68,59 @@ class RegistroMedicionREM(models.Model):
 
     def __str__(self):
         return f"{self.indicador.codigo} ({self.mes}/{self.ano}): {self.resultado_calculado}% (Meta: {self.meta_esperada}%)"
+
+
+class MetaProgresionREM(models.Model):
+    ano = models.IntegerField(verbose_name="Año")
+    hoja = models.CharField(max_length=100, verbose_name="Hoja REM")
+    seccion = models.CharField(max_length=255, verbose_name="Sección REM")
+    tipo_control = models.CharField(max_length=255, verbose_name="Tipo de control")
+    valor_meta = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        verbose_name="Meta anual",
+    )
+
+    class Meta:
+        verbose_name = "Meta de progresión REM"
+        verbose_name_plural = "Metas de progresión REM"
+        ordering = ['-ano', 'hoja', 'seccion', 'tipo_control']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['ano', 'hoja', 'seccion', 'tipo_control'],
+                name='unique_meta_progresion_rem',
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.hoja} / {self.seccion} / {self.tipo_control} ({self.ano}): {self.valor_meta}"
+
+
+class MetaMensualProgresionREM(models.Model):
+    ano = models.IntegerField(verbose_name="Año")
+    mes = models.IntegerField(verbose_name="Mes")
+    hoja = models.CharField(max_length=100, verbose_name="Hoja REM")
+    seccion = models.CharField(max_length=255, verbose_name="Sección REM")
+    tipo_control = models.CharField(max_length=255, verbose_name="Tipo de control")
+    valor_meta = models.DecimalField(
+        max_digits=12,
+        decimal_places=2,
+        verbose_name="Meta mensual",
+    )
+
+    class Meta:
+        verbose_name = "Meta mensual de progresión REM"
+        verbose_name_plural = "Metas mensuales de progresión REM"
+        ordering = ['-ano', '-mes', 'hoja', 'seccion', 'tipo_control']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['ano', 'mes', 'hoja', 'seccion', 'tipo_control'],
+                name='unique_meta_mensual_progresion_rem',
+            ),
+        ]
+
+    def __str__(self):
+        return (
+            f"{self.hoja} / {self.seccion} / {self.tipo_control} "
+            f"({self.mes}/{self.ano}): {self.valor_meta}"
+        )

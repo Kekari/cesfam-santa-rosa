@@ -510,6 +510,21 @@ body {
 .badge-danger { background-color: var(--danger-bg); color: #991b1b; border: 1px solid #fecaca; }
 .badge-info { background-color: var(--primary-light); color: #075985; border: 1px solid #bae6fd; }
 
+.rem-progress-track {
+  width: 100%;
+  max-width: 700px;
+  height: 42px;
+  overflow: hidden;
+  background: #f6b98e;
+  border: 3px solid #f47b2a;
+  border-radius: 2px;
+}
+
+.rem-progress-fill {
+  height: 100%;
+  background: #f47b2a;
+}
+
 /* Modal */
 .modal-overlay {
   display: none;

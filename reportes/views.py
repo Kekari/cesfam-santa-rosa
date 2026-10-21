@@ -5,16 +5,21 @@ from zipfile import BadZipFile
 from decimal import Decimal, InvalidOperation
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
-from django.http import Http404, HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.db.models import Avg, Q
 from django.utils import timezone
+from django.urls import reverse
 import openpyxl
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
 from metas.models import ProgramaSalud, MetaSanitaria, IndicadorMeta
-from rem_loader.models import RegistroMedicionREM, ArchivoREM
+from rem_loader.models import (
+    RegistroMedicionREM,
+    ArchivoREM,
+    MetaMensualProgresionREM,
+)
 from rem_loader.analysis import analizar_archivo, listar_hojas_archivo
 from auditoria.models import registrar_evento
 
@@ -564,122 +569,226 @@ def rem_analisis_view(request):
 
 @login_required
 def rem_progresion_view(request):
-    archivos_disponibles = ArchivoREM.objects.order_by('-ano', '-mes', '-subido_el', '-id')
-    anos_disponibles = sorted(
-        set(archivos_disponibles.values_list('ano', flat=True)),
-        reverse=True,
-    )
-    ano_seleccionado = request.GET.get('ano', '')
-    if ano_seleccionado:
-        if not ano_seleccionado.isdigit() or int(ano_seleccionado) not in anos_disponibles:
-            raise Http404("El año seleccionado no tiene archivos REM cargados.")
-        ano_seleccionado = int(ano_seleccionado)
-    elif anos_disponibles:
-        ano_seleccionado = anos_disponibles[0]
-    else:
-        ano_seleccionado = None
+    archivos = list(ArchivoREM.objects.order_by('-ano', '-mes', '-subido_el', '-id'))
+    archivo_id = request.GET.get('archivo') or request.POST.get('archivo', '')
+    archivo = None
+    if archivo_id:
+        if not archivo_id.isdigit():
+            raise Http404("El identificador del archivo REM no es válido.")
+        archivo = next((item for item in archivos if item.id == int(archivo_id)), None)
+        if archivo is None:
+            raise Http404("No existe el archivo REM seleccionado.")
+    elif archivos:
+        archivo = archivos[0]
 
     hojas = []
-    hoja_seleccionada = ''
-    detalle_mensual = []
-    chart_labels = []
-    chart_totales = []
+    secciones_disponibles = []
+    tipos_control_disponibles = []
+    progresiones = []
     errores_lectura = []
+    hoja_seleccionada = request.GET.get('hoja') or request.POST.get('hoja', '')
+    seccion_seleccionada = request.GET.get('seccion') or request.POST.get('seccion', '')
+    tipo_control_seleccionado = request.GET.get('tipo_control') or request.POST.get('tipo_control', '')
+    hoja_display = ''
+    error_meta = ''
 
-    archivos_ano = list(archivos_disponibles.filter(ano=ano_seleccionado)) if ano_seleccionado else []
-
-    for archivo in archivos_ano:
+    if archivo:
         if not archivo.archivo.storage.exists(archivo.archivo.name):
             errores_lectura.append(
                 f"No existe el archivo guardado para {archivo.nombre_original}."
             )
-            continue
-        try:
-            hojas_candidato = listar_hojas_archivo(archivo)
-        except (OSError, BadZipFile, InvalidFileException) as exc:
-            errores_lectura.append(f"No se pudo leer {archivo.nombre_original}: {exc}")
-            continue
-        if hojas_candidato:
-            hojas = hojas_candidato
-            break
-        errores_lectura.append(
-            f"{archivo.nombre_original} no contiene hojas REM reconocibles."
-        )
+        else:
+            try:
+                hojas = listar_hojas_archivo(archivo)
+            except (OSError, BadZipFile, InvalidFileException) as exc:
+                errores_lectura.append(f"No se pudo leer {archivo.nombre_original}: {exc}")
 
     codigos_hojas = {hoja['codigo'] for hoja in hojas}
-    hoja_seleccionada = request.GET.get('hoja', '')
     if hoja_seleccionada and hoja_seleccionada not in codigos_hojas:
-        raise Http404("La hoja REM seleccionada no existe en el archivo de referencia.")
+        raise Http404("La hoja REM seleccionada no existe en el archivo.")
     if not hoja_seleccionada and hojas:
         hoja_seleccionada = hojas[0]['codigo']
-
-    meses_nombres = dict(MESES_REM)
     hoja_display = next(
         (hoja['titulo'] for hoja in hojas if hoja['codigo'] == hoja_seleccionada),
         hoja_seleccionada,
     )
-    if hoja_seleccionada:
-        for mes in range(1, 13):
-            mes_archivos = [
-                archivo for archivo in archivos_ano
-                if archivo.mes == mes
-            ]
-            chart_labels.append(meses_nombres[mes])
-            if not mes_archivos:
-                detalle_mensual.append({
-                    'mes': meses_nombres[mes],
-                    'archivo': '—',
-                    'total': None,
-                    'estado': 'Sin archivo cargado para este mes.',
-                })
-                chart_totales.append(None)
+
+    detalle_seleccionado = None
+    if archivo and hoja_seleccionada and not errores_lectura:
+        try:
+            detalle_seleccionado = analizar_archivo(archivo, hoja_seleccionada)
+        except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
+            errores_lectura.append(f"No se pudo analizar {archivo.nombre_original}: {exc}")
+
+    if detalle_seleccionado:
+        secciones_disponibles = [
+            {
+                'titulo': seccion['titulo'],
+                'tipos_control': list(dict.fromkeys(
+                    fila['tipo_control']
+                    for tabla in seccion['tablas']
+                    for fila in tabla['filas']
+                )),
+            }
+            for seccion in detalle_seleccionado['secciones']
+        ]
+        secciones_disponibles = [
+            seccion for seccion in secciones_disponibles if seccion['tipos_control']
+        ]
+        if seccion_seleccionada and seccion_seleccionada not in {
+            seccion['titulo'] for seccion in secciones_disponibles
+        }:
+            raise Http404("La sección seleccionada no existe en esta hoja REM.")
+
+        seccion_actual = next(
+            (
+                seccion for seccion in secciones_disponibles
+                if seccion['titulo'] == seccion_seleccionada
+            ),
+            None,
+        )
+        tipos_control_disponibles = (
+            seccion_actual['tipos_control']
+            if seccion_actual
+            else list(dict.fromkeys(
+                tipo
+                for seccion in secciones_disponibles
+                for tipo in seccion['tipos_control']
+            ))
+        )
+        if tipo_control_seleccionado and tipo_control_seleccionado not in tipos_control_disponibles:
+            raise Http404("El tipo de control seleccionado no existe en la hoja o sección REM.")
+
+    if request.method == 'POST':
+        seccion_meta = request.POST.get('meta_seccion', '')
+        tipo_meta = request.POST.get('meta_tipo_control', '')
+        seccion_valida = next(
+            (
+                item for item in secciones_disponibles
+                if item['titulo'] == seccion_meta
+                and tipo_meta in item['tipos_control']
+            ),
+            None,
+        )
+        raw_meta = request.POST.get('valor_meta', '').strip()
+        try:
+            valor_meta = Decimal(raw_meta.replace(',', '.'))
+            if (
+                not seccion_valida
+                or not valor_meta.is_finite()
+                or valor_meta <= 0
+                or valor_meta > Decimal('9999999999.99')
+                or valor_meta.as_tuple().exponent < -2
+            ):
+                raise InvalidOperation
+            MetaMensualProgresionREM.objects.update_or_create(
+                ano=archivo.ano,
+                mes=archivo.mes,
+                hoja=hoja_seleccionada,
+                seccion=seccion_meta,
+                tipo_control=tipo_meta,
+                defaults={'valor_meta': valor_meta},
+            )
+            query = request.POST.copy()
+            for field in (
+                'csrfmiddlewaretoken',
+                'valor_meta',
+                'meta_seccion',
+                'meta_tipo_control',
+            ):
+                query.pop(field, None)
+            return HttpResponseRedirect(
+                f"{reverse('rem_progresion')}?{query.urlencode()}"
+            )
+        except (InvalidOperation, ValueError):
+            error_meta = "Ingresa una meta mensual numérica mayor que cero."
+
+    metas_mes = {}
+    if archivo and hoja_seleccionada:
+        metas_mes = {
+            (meta.seccion, meta.tipo_control): meta
+            for meta in MetaMensualProgresionREM.objects.filter(
+                ano=archivo.ano,
+                mes=archivo.mes,
+                hoja=hoja_seleccionada,
+            )
+        }
+
+    if detalle_seleccionado:
+        for seccion in secciones_disponibles:
+            if seccion_seleccionada and seccion['titulo'] != seccion_seleccionada:
                 continue
-
-            detalle = None
-            archivo_utilizado = None
-            errores_mes = []
-            for archivo in mes_archivos:
-                try:
-                    detalle = analizar_archivo(archivo, hoja_seleccionada)
-                except ValueError:
-                    errores_mes.append(
-                        f"{archivo.nombre_original}: no contiene la hoja {hoja_seleccionada}."
-                    )
-                except (OSError, BadZipFile, InvalidFileException) as exc:
-                    errores_mes.append(f"{archivo.nombre_original}: no se pudo leer ({exc}).")
-                else:
-                    archivo_utilizado = archivo
-                    break
-
-            if detalle is None:
-                detalle_mensual.append({
-                    'mes': meses_nombres[mes],
-                    'archivo': ' / '.join(archivo.nombre_original for archivo in mes_archivos),
-                    'total': None,
-                    'estado': ' '.join(errores_mes),
+            for tipo_control in seccion['tipos_control']:
+                if tipo_control_seleccionado and tipo_control != tipo_control_seleccionado:
+                    continue
+                meta = metas_mes.get((seccion['titulo'], tipo_control))
+                total_mes = _total_seccion_control_rem(
+                    detalle_seleccionado,
+                    seccion['titulo'],
+                    tipo_control,
+                )
+                progresiones.append({
+                    'seccion': seccion['titulo'],
+                    'tipo_control': tipo_control,
+                    'total': total_mes,
+                    'meta': meta.valor_meta if meta else None,
+                    'porcentaje': (
+                        float(total_mes / meta.valor_meta * 100) if meta else None
+                    ),
+                    'ancho_avance': (
+                        min(float(total_mes / meta.valor_meta * 100), 100)
+                        if meta else 0
+                    ),
+                    'chart_id': f"chart-{len(progresiones)}",
+                    'form_id': f"form-{len(progresiones)}",
                 })
-                chart_totales.append(None)
-            else:
-                total = detalle['total_suma']
-                detalle_mensual.append({
-                    'mes': meses_nombres[mes],
-                    'archivo': archivo_utilizado.nombre_original,
-                    'total': total,
-                    'estado': 'OK' if total is not None else 'No se encontraron filas numéricas con total.',
-                })
-                chart_totales.append(float(total) if total is not None else None)
 
     return render(request, 'reportes/rem_progresion.html', {
-        'anos_disponibles': anos_disponibles,
-        'ano_seleccionado': ano_seleccionado,
+        'archivos': archivos,
+        'archivo_seleccionado': archivo,
         'hojas': hojas,
         'hoja_seleccionada': hoja_seleccionada,
         'hoja_display': hoja_display,
-        'detalle_mensual': detalle_mensual,
-        'chart_labels': chart_labels,
-        'chart_totales': chart_totales,
+        'secciones_disponibles': secciones_disponibles,
+        'seccion_seleccionada': seccion_seleccionada,
+        'tipos_control_disponibles': tipos_control_disponibles,
+        'tipo_control_seleccionado': tipo_control_seleccionado,
+        'progresiones': progresiones,
+        'mes_display': archivo.get_mes_display() if archivo else '',
         'errores_lectura': errores_lectura,
+        'error_meta': error_meta,
     })
+
+
+def _total_seccion_control_rem(detalle, titulo_seccion, tipo_control):
+    seccion = next(
+        (item for item in detalle['secciones'] if item['titulo'] == titulo_seccion),
+        None,
+    )
+    if not seccion:
+        return Decimal('0')
+
+    total = Decimal('0')
+    for tabla in seccion['tablas']:
+        filas_control = [
+            fila for fila in tabla['filas']
+            if fila['tipo_control'] == tipo_control
+        ]
+        filas_con_total_etario = [
+            fila for fila in filas_control
+            if fila.get('total_rango') not in (None, '', '—')
+        ]
+        if filas_con_total_etario:
+            total += sum(
+                (Decimal(fila['total_rango']) for fila in filas_con_total_etario),
+                Decimal('0'),
+            )
+        else:
+            total += sum(
+                (Decimal(fila['total']) for fila in filas_control if fila.get('total') not in (None, '', '—')),
+                Decimal('0'),
+            )
+    return total
 
 
 @login_required
