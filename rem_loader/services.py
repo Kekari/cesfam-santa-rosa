@@ -157,6 +157,8 @@ def procesar_archivo_rem(archivo_rem_id, request=None):
             porcentaje_cumplimiento = round((resultado_calculado / meta_esperada) * Decimal('100.00'), 2)
         else:
             porcentaje_cumplimiento = Decimal('100.00') if resultado_calculado >= meta_esperada else Decimal('0.00')
+        # La columna admite hasta 99999.99 (DECIMAL(7,2))
+        porcentaje_cumplimiento = min(porcentaje_cumplimiento, Decimal('99999.99'))
 
         cumplida = resultado_calculado >= meta_esperada
         # En riesgo si está entre el 80% y el 99.9% de la meta esperada

@@ -1366,6 +1366,30 @@ def parsear_hoja_rem(hoja, rango_etario=''):
             })
 
     age_ranges = list(dict.fromkeys(age_ranges))
+    if 'REM-A03' in _normalized_text(str(title or '')):
+        for prefijo in (
+            'SECCION A.1', 'SECCION A.2', 'SECCION A.3',
+            'SECCION A.4', 'SECCION A.5', 'SECCION A.6',
+        ):
+            _reemplazar_tabla_a03(sections, rows, prefijo)
+        for prefijo in ('SECCION B.1', 'SECCION B.2', 'SECCION B.3', 'SECCION F.1:'):
+            _reemplazar_tabla_a03_columnas(sections, rows, prefijo)
+        for prefijo in (
+            'SECCION C:', 'SECCION D.1:', 'SECCION D.2:', 'SECCION D.3:', 'SECCION D.4:',
+            'SECCION D.5:', 'SECCION D.6:', 'SECCION D.6.1:', 'SECCION D.7:', 'SECCION E:',
+            'SECCION H:', 'SECCION I:', 'SECCION J:',
+        ):
+            _reemplazar_tabla_a03(sections, rows, prefijo)
+        _tabla_columnas_fijas(
+            sections, rows, 'SECCION F:', 2,
+            [('Hombres', 4), ('Mujeres', 5), ('Control de Salud de los 18 meses', 6),
+             ('Otros controles o consultas', 7), ('Pueblos Originarios', 8), ('Migrantes', 9)],
+            cols_etiqueta=3,
+        )
+        _tabla_columnas_fijas(
+            sections, rows, 'SECCION G:', 3,
+            [('Ingreso', 2), ('MRS Control: Control sin THM', 3), ('MRS Control: Control con THM', 4)],
+        )
     return {
         'titulo': str(title).strip() if title else hoja.title,
         'secciones': sections,
@@ -1374,6 +1398,336 @@ def parsear_hoja_rem(hoja, rango_etario=''):
         'total_suma': _format_number(total_sum) if total_rows_count else None,
         'filas_con_total': total_rows_count,
     }
+
+
+def _texto_celda(row, i):
+    if i < len(row) and isinstance(row[i], str) and row[i].strip():
+        return ' '.join(row[i].split())
+    return ''
+
+
+def _rangos_con_sexo(bloque, fila_edades, fila_sexo, col_total, columnas_origen):
+    """Columnas de datos tras el total: pares Hombres/Mujeres por rango y columnas sueltas (SENAME, derivaciones...)."""
+    indice_sexo = bloque.index(fila_sexo)
+    encabezados = bloque[:indice_sexo]
+    ancho = max(len(row) for row in encabezados + [fila_sexo])
+    es_hombre = lambda i: _normalized_text(_texto_celda(fila_sexo, i)) in ('HOMBRES', 'MASCULINO')
+    es_mujer = lambda i: _normalized_text(_texto_celda(fila_sexo, i)) in ('MUJERES', 'FEMENINO')
+    etiquetas = [
+        i for i, v in enumerate(fila_edades)
+        if isinstance(v, str) and v.strip() and _es_etiqueta_edad(v)
+    ]
+    pares = [i for i in etiquetas if es_hombre(i) and es_mujer(i + 1)]
+    if not pares:
+        pares = etiquetas
+    resultado = {i: (_texto_celda(fila_edades, i), False) for i in pares}
+    cubiertas = {i for c in pares for i in (c, c + 1)}
+    superior = encabezados[0] if encabezados else []
+    grupo = ''
+    for c in range(col_total + 3, ancho):
+        propio = _texto_celda(superior, c)
+        if propio:
+            normal = _normalized_text(propio)
+            grupo = '' if (c in columnas_origen or normal.startswith(('RANGO ETARIO Y SEXO', 'TOTAL'))) else propio
+        if c in cubiertas or c in columnas_origen:
+            continue
+        par_sexo = es_hombre(c) and es_mujer(c + 1)
+        inferiores = []
+        for row in encabezados[1:] + ([] if par_sexo else [fila_sexo]):
+            texto = _texto_celda(row, c)
+            if texto and texto not in inferiores:
+                inferiores.append(texto)
+        partes = ([grupo] if grupo else []) + [t for t in inferiores if t != grupo]
+        if not partes or (not propio and not inferiores):
+            continue
+        resultado[c] = (' - '.join(partes), not par_sexo)
+        if par_sexo:
+            cubiertas.add(c + 1)
+    rangos = []
+    usados = {}
+    for c in sorted(resultado):
+        nombre, simple = resultado[c]
+        usados[nombre] = usados.get(nombre, 0) + 1
+        if usados[nombre] > 1:
+            nombre = f'{nombre} ({usados[nombre]})'
+        rangos.append((nombre, c, simple))
+    return rangos
+
+
+def _tabla_columnas_fijas(sections, rows, prefijo, filas_encabezado, columnas, cols_etiqueta=1):
+    """Tablas de encabezado multinivel (F, G): columnas indicadas a mano, sin total por sexo."""
+    seccion = next(
+        (s for s in sections if _normalized_text(s['titulo']).startswith(prefijo)),
+        None,
+    )
+    inicio = next(
+        (i for i, row in enumerate(rows)
+         if row and _normalized_text(row[0]).startswith(prefijo)),
+        None,
+    )
+    if seccion is None or inicio is None:
+        return
+    fin = next(
+        (i for i in range(inicio + 1, len(rows))
+         if rows[i] and _es_titulo_seccion(rows[i][0])),
+        len(rows),
+    )
+    filas = []
+    actividad = bloque_b = ''
+    for row in rows[inicio + 1 + filas_encabezado:fin]:
+        a = _texto_celda(row, 0)
+        b = _texto_celda(row, 1) if cols_etiqueta > 1 else ''
+        c = _texto_celda(row, 2) if cols_etiqueta > 2 else ''
+        if a.startswith('*'):
+            continue
+        if a:
+            actividad, bloque_b = a, ''
+        if b:
+            bloque_b = b
+        if not (a or b or c):
+            continue
+        resultado = ' / '.join(x for x in (bloque_b, c) if x)
+        nombre = f'{actividad}: {resultado}' if resultado else actividad
+        for titulo, col in columnas:
+            valor = _number(row[col]) if col < len(row) else None
+            filas.append({
+                'tipo_control': nombre,
+                'actividad': actividad,
+                'resultado': resultado,
+                'profesional': '',
+                'total': '0',
+                'rango_etario': titulo,
+                'total_rango': _format_number(valor),
+                'tiene_desglose_sexo_etario': False,
+                'sin_sexo': True,
+                'sin_total': True,
+                'pueblos_originarios': '—',
+                'migrantes': '—',
+            })
+    if filas:
+        tabla = seccion['tablas'][0] if seccion['tablas'] else {
+            'titulo': seccion['titulo'],
+            'desglose_demografico': [], 'columnas_adicionales': [],
+            'filas_adicionales': [], 'es_seccion_f': False,
+        }
+        tabla['filas'] = filas
+        seccion['tablas'] = [tabla]
+
+
+def _reemplazar_tabla_a03(sections, rows, prefijo):
+    """REM-A03 secciones A.1 y A.2: actividad/resultado por rango etario y sexo."""
+    seccion = next(
+        (s for s in sections if _normalized_text(s['titulo']).startswith(prefijo)),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (i for i, row in enumerate(rows)
+         if row and _normalized_text(row[0]).startswith(prefijo)),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (i for i in range(inicio + 1, len(rows))
+         if rows[i] and _es_titulo_seccion(rows[i][0])),
+        len(rows),
+    )
+    bloque = rows[inicio + 1:fin]
+    fila_sexo = next(
+        (row for row in bloque if any(_normalized_text(v) == 'AMBOS SEXOS' for v in row)),
+        None,
+    )
+    candidatas = bloque[:bloque.index(fila_sexo)] if fila_sexo is not None else bloque
+    fila_edades = max(
+        candidatas,
+        key=lambda row: sum(1 for v in row if isinstance(v, str) and _es_etiqueta_edad(v)),
+        default=None,
+    )
+    if fila_edades is None or not any(
+        isinstance(v, str) and _es_etiqueta_edad(v) for v in fila_edades
+    ):
+        return
+    sin_sexo = fila_sexo is None
+    if sin_sexo:
+        # Sin desglose por sexo (A.5): una columna por control programático.
+        col_total = next(
+            (i for row in bloque for i, v in enumerate(row) if _normalized_text(v) == 'TOTAL'),
+            None,
+        )
+        if col_total is None:
+            return
+    else:
+        col_total = next(i for i, v in enumerate(fila_sexo) if _normalized_text(v) == 'AMBOS SEXOS')
+    col_pueblos = col_migrantes = None
+    for row in bloque:
+        for i, v in enumerate(row):
+            texto = _normalized_text(v)
+            if texto == 'PUEBLOS ORIGINARIOS':
+                col_pueblos = i
+            elif texto == 'MIGRANTES':
+                col_migrantes = i
+    if sin_sexo:
+        rangos = [
+            (' '.join(v.split()), i, True) for i, v in enumerate(fila_edades)
+            if isinstance(v, str) and v.strip() and _es_etiqueta_edad(v)
+        ]
+    else:
+        rangos = _rangos_con_sexo(
+            bloque, fila_edades, fila_sexo, col_total, {col_pueblos, col_migrantes},
+        )
+    filas = []
+    actividad = ''
+    indice_sexo = bloque.index(fila_edades if sin_sexo else fila_sexo)
+    for row in bloque[indice_sexo + 1:]:
+        etiqueta_a = row[0].strip() if isinstance(row[0], str) else ''
+        etiqueta_b = row[1].strip() if len(row) > 1 and isinstance(row[1], str) else ''
+        if etiqueta_a:
+            actividad = etiqueta_a
+        if not (etiqueta_a or etiqueta_b) or etiqueta_a.startswith('*'):
+            continue
+        if etiqueta_b:
+            nombre = f'{actividad}: {etiqueta_b}'
+        else:
+            nombre = etiqueta_a
+        if sin_sexo:
+            ambos, hombres, mujeres = _number(row[col_total]), None, None
+        else:
+            ambos, hombres, mujeres = (_number(row[col_total + k]) for k in range(3))
+        pueblos = _number(row[col_pueblos]) if col_pueblos is not None and col_pueblos < len(row) else None
+        migrantes = _number(row[col_migrantes]) if col_migrantes is not None and col_migrantes < len(row) else None
+        for rango, col, simple in rangos:
+            if sin_sexo:
+                valor = _number(row[col]) if col < len(row) else None
+                filas.append({
+                    'tipo_control': nombre,
+                    'actividad': actividad,
+                    'resultado': etiqueta_b,
+                    'profesional': '',
+                    'total': _format_number(ambos) or '0',
+                    'rango_etario': rango,
+                    'total_rango': _format_number(valor),
+                    'tiene_desglose_sexo_etario': False,
+                    'sin_sexo': True,
+                    'pueblos_originarios': _format_number(pueblos) or '—',
+                    'migrantes': _format_number(migrantes) or '—',
+                })
+                continue
+            if simple:
+                valor = _number(row[col]) if col < len(row) else None
+                filas.append({
+                    'tipo_control': nombre,
+                    'actividad': actividad,
+                    'resultado': etiqueta_b,
+                    'profesional': '',
+                    'total': _format_number(ambos) or '0',
+                    'rango_etario': rango,
+                    'total_rango': _format_number(valor),
+                    'tiene_desglose_sexo_etario': False,
+                    'rango_simple': True,
+                    'masculino_total': _format_number(hombres) or '0',
+                    'femenino_total': _format_number(mujeres) or '0',
+                    'pueblos_originarios': _format_number(pueblos) or '—',
+                    'migrantes': _format_number(migrantes) or '—',
+                    'tiene_origen': col_pueblos is not None,
+                })
+                continue
+            masculino = _number(row[col]) if col < len(row) else None
+            femenino = _number(row[col + 1]) if col + 1 < len(row) else None
+            suma = (masculino or Decimal('0')) + (femenino or Decimal('0'))
+            filas.append({
+                'tipo_control': nombre,
+                'actividad': actividad,
+                'resultado': etiqueta_b,
+                'profesional': '',
+                'total': _format_number(ambos) or '0',
+                'rango_etario': rango,
+                'total_rango': _format_number(suma),
+                'tiene_desglose_sexo_etario': True,
+                'masculino_rango': _format_number(masculino),
+                'femenino_rango': _format_number(femenino),
+                'masculino_total': _format_number(hombres) or '0',
+                'femenino_total': _format_number(mujeres) or '0',
+                'pueblos_originarios': _format_number(pueblos) or '—',
+                'migrantes': _format_number(migrantes) or '—',
+                'tiene_origen': col_pueblos is not None,
+            })
+    if filas:
+        tabla = seccion['tablas'][0] if seccion['tablas'] else {
+            'titulo': 'EVALUACIONES POR EDAD DEL NIÑO',
+            'desglose_demografico': [], 'columnas_adicionales': [],
+            'filas_adicionales': [], 'es_seccion_f': False,
+        }
+        tabla['filas'] = filas
+        seccion['tablas'] = [tabla]
+
+
+def _reemplazar_tabla_a03_columnas(sections, rows, prefijo):
+    """REM-A03 secciones B.1 a B.3: filas por concepto y una columna por cada encabezado, sin sexo."""
+    seccion = next(
+        (s for s in sections if _normalized_text(s['titulo']).startswith(prefijo)),
+        None,
+    )
+    inicio = next(
+        (i for i, row in enumerate(rows)
+         if row and _normalized_text(row[0]).startswith(prefijo)),
+        None,
+    )
+    if seccion is None or inicio is None:
+        return
+    fin = next(
+        (i for i in range(inicio + 1, len(rows))
+         if rows[i] and _es_titulo_seccion(rows[i][0])),
+        len(rows),
+    )
+    bloque = rows[inicio + 1:fin]
+    encabezado = next(
+        (row for row in bloque
+         if any(isinstance(v, str) and v.strip() for v in row[1:])),
+        None,
+    )
+    if encabezado is None:
+        return
+    columnas = [
+        (' '.join(v.split()), i) for i, v in enumerate(encabezado)
+        if i > 0 and isinstance(v, str) and v.strip()
+    ]
+    primera = columnas[0][1]
+    filas = []
+    actividad = ''
+    for row in bloque[bloque.index(encabezado) + 1:]:
+        etiqueta_a = row[0].strip() if isinstance(row[0], str) else ''
+        etiqueta_b = row[1].strip() if primera > 1 and isinstance(row[1], str) else ''
+        if etiqueta_a:
+            actividad = etiqueta_a
+        if not (etiqueta_a or etiqueta_b):
+            continue
+        nombre = f'{actividad}: {etiqueta_b}' if etiqueta_b else etiqueta_a
+        for titulo, col in columnas:
+            valor = _number(row[col]) if col < len(row) else None
+            filas.append({
+                'tipo_control': nombre,
+                'actividad': actividad,
+                'resultado': etiqueta_b,
+                'profesional': '',
+                'total': '0',
+                'rango_etario': titulo,
+                'total_rango': _format_number(valor),
+                'tiene_desglose_sexo_etario': False,
+                'sin_sexo': True,
+                'sin_total': True,
+                'pueblos_originarios': '—',
+                'migrantes': '—',
+            })
+    if filas:
+        tabla = seccion['tablas'][0] if seccion['tablas'] else {
+            'titulo': seccion['titulo'],
+            'desglose_demografico': [], 'columnas_adicionales': [],
+            'filas_adicionales': [], 'es_seccion_f': False,
+        }
+        tabla['filas'] = filas
+        seccion['tablas'] = [tabla]
 
 
 def _sum_columns(row, columns):

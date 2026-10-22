@@ -3,6 +3,7 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.http import JsonResponse
+from django.views.decorators.http import require_POST
 from .models import ArchivoREM, RegistroMedicionREM
 from .forms import SubirArchivoREMForm
 from .services import procesar_archivo_rem
@@ -53,6 +54,33 @@ def rem_reprocesar(request, archivo_id):
         messages.success(request, f"Recálculo completado: {mensaje}")
     else:
         messages.error(request, f"Error al re-procesar: {mensaje}")
+    return redirect('rem_historial')
+
+@login_required
+@puede_cargar_rem
+@require_POST
+def rem_eliminar(request, archivo_id):
+    archivo_rem = get_object_or_404(ArchivoREM, id=archivo_id)
+    nombre = archivo_rem.nombre_original
+    mediciones = archivo_rem.mediciones.count()
+
+    ruta = archivo_rem.archivo.name if archivo_rem.archivo else ""
+    storage = archivo_rem.archivo.storage if archivo_rem.archivo else None
+    archivo_rem.delete()
+
+    if storage and ruta and storage.exists(ruta):
+        storage.delete(ruta)
+
+    registrar_evento(
+        accion='ELIMINAR_REM',
+        modulo='REM',
+        descripcion=(
+            f"Se eliminó el archivo REM '{nombre}' ({mediciones} mediciones asociadas)."
+        ),
+        request=request,
+        usuario=request.user,
+    )
+    messages.success(request, f"Planilla '{nombre}' eliminada correctamente.")
     return redirect('rem_historial')
 
 @login_required

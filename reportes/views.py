@@ -135,7 +135,7 @@ def dashboard_view(request):
 
     if archivo and hoja_seleccionada and not errores_lectura:
         try:
-            detalle = analizar_archivo(archivo, hoja_seleccionada)
+            detalle = _analizar_sin_totales(archivo, hoja_seleccionada)
         except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
             errores_lectura.append(f"No se pudo analizar {archivo.nombre_original}: {exc}")
 
@@ -213,7 +213,7 @@ def dashboard_view(request):
                     hojas_mes = listar_hojas_archivo(archivo_mes)
                     if hoja_seleccionada not in {hoja['codigo'] for hoja in hojas_mes}:
                         continue
-                    detalle_mes = analizar_archivo(archivo_mes, hoja_seleccionada)
+                    detalle_mes = _analizar_sin_totales(archivo_mes, hoja_seleccionada)
                     datos_mes = _construir_avances_rem(
                         detalle_mes,
                         ano_filtro,
@@ -400,6 +400,104 @@ def _hojas_permitidas(request, archivo):
     return [hoja for hoja in hojas if hoja['codigo'] == codigo_hoja]
 
 
+SECCIONES_A03 = {
+    'A.1', 'A.2', 'A.3', 'A.4', 'A.5', 'A.6', 'B.1', 'B.2', 'B.3', 'C',
+    'D.1', 'D.2', 'D.3', 'D.4', 'D.5', 'D.6', 'D.6.1', 'D.7',
+    'E', 'F', 'F.1', 'G', 'H', 'I', 'J',
+}
+
+
+def _analizar_sin_totales(archivo, hoja):
+    """Análisis para metas/progresión: en A02 la fila TOTAL y las celdas de control no son metas."""
+    detalle = analizar_archivo(archivo, hoja)
+    if hoja == 'A02':
+        for seccion in detalle['secciones']:
+            for tabla in seccion['tablas']:
+                tabla['filas'] = [
+                    fila for fila in tabla['filas']
+                    if fila['tipo_control'].strip()
+                    and fila['tipo_control'].strip().upper() != 'TOTAL'
+                    and not fila['tipo_control'].strip().replace('.', '', 1).isdigit()
+                ]
+    return detalle
+
+
+def _universo_a02(detalle):
+    """Totales únicos (Ambos Sexos, Hombres, Mujeres) de EMP realizados: fila TOTAL de la sección A."""
+    for seccion in detalle['secciones']:
+        for tabla in seccion['tablas']:
+            for fila in tabla['filas']:
+                if fila['tipo_control'].strip().upper() == 'TOTAL':
+                    return {
+                        'ambos': fila.get('total') or '0',
+                        'hombres': fila.get('masculino_total') or '0',
+                        'mujeres': fila.get('femenino_total') or '0',
+                    }
+    return {'ambos': '0', 'hombres': '0', 'mujeres': '0'}
+
+
+def _sumar_valores(valores):
+    numeros = []
+    for valor in valores:
+        try:
+            numeros.append(Decimal(valor))
+        except (InvalidOperation, TypeError):
+            continue
+    if not numeros:
+        return '—'
+    return format(sum(numeros, Decimal('0')).normalize(), 'f')
+
+
+def _matriz_a02(tabla, universo):
+    """Una fila por profesional / estado, con Ambos Sexos, Hombres, Mujeres y Hombres/Mujeres por rango etario."""
+    rangos = list(dict.fromkeys(fila['rango_etario'] for fila in tabla['filas']))
+    categorias = {}
+    for fila in tabla['filas']:
+        nombre = fila['tipo_control'].strip()
+        # Celdas sueltas de la hoja (por ejemplo códigos numéricos) no son categorías.
+        if not nombre or nombre.replace('.', '', 1).isdigit() or nombre.upper() == 'TOTAL':
+            continue
+        categoria = categorias.setdefault(nombre, {
+            'nombre': nombre,
+            'actividad': fila.get('actividad', ''),
+            'resultado': fila.get('resultado', ''),
+            'ambos': fila.get('total') or '0',
+            'hombres': fila.get('masculino_total') or '0',
+            'mujeres': fila.get('femenino_total') or '0',
+            'pueblos_originarios': fila.get('pueblos_originarios') or '—',
+            'migrantes': fila.get('migrantes') or '—',
+            'rangos': {},
+        })
+        categoria['rangos'][fila['rango_etario']] = (
+            (fila.get('total_rango') or '—',)
+            if fila.get('sin_sexo') or fila.get('rango_simple') else
+            (
+                fila.get('masculino_rango') if fila.get('masculino_rango') is not None else '—',
+                fila.get('femenino_rango') if fila.get('femenino_rango') is not None else '—',
+            )
+        )
+    sin_sexo = any(fila_t.get('sin_sexo') for fila_t in tabla['filas'])
+    simples = {
+        fila_t['rango_etario'] for fila_t in tabla['filas']
+        if fila_t.get('sin_sexo') or fila_t.get('rango_simple')
+    }
+    filas = []
+    for categoria in categorias.values():
+        categoria['valores_rangos'] = [
+            categoria['rangos'].get(rango, ('—',) if rango in simples else ('—', '—'))
+            for rango in rangos
+        ]
+        filas.append(categoria)
+    return {
+        'universo': universo,
+        'rangos': rangos,
+        'rangos_info': [{'nombre': r, 'doble': r not in simples} for r in rangos],
+        'filas': filas,
+        'sin_sexo': sin_sexo,
+        'con_actividad': any(fila_t.get('resultado') for fila_t in tabla['filas']),
+    }
+
+
 @login_required
 def rem_analisis_view(request):
     archivos = list(ArchivoREM.objects.order_by('-subido_el', '-id'))
@@ -471,6 +569,15 @@ def rem_analisis_view(request):
             error_lectura = str(exc)
             detalle = None
         else:
+            if hoja_seleccionada == 'A02':
+                for seccion in detalle['secciones']:
+                    for tabla in seccion['tablas']:
+                        tabla['filas'] = [
+                            fila for fila in tabla['filas']
+                            if fila['tipo_control'].strip()
+                            and not fila['tipo_control'].strip().replace('.', '', 1).isdigit()
+                        ]
+            universo_a02 = _universo_a02(detalle) if hoja_seleccionada == 'A02' else None
             all_ranges = detalle['rangos_etarios']
             seccion_rangos = {}
             control_rangos = {}
@@ -761,6 +868,53 @@ def rem_analisis_view(request):
                             profesionales_por_nombre[nombre]['filas'].append(fila)
                         grupo['profesionales'] = profesionales
 
+            if universo_a02 is not None:
+                for seccion in detalle['secciones']:
+                    for tabla in seccion['tablas']:
+                        tabla['matriz_a02'] = _matriz_a02(tabla, universo_a02)
+            elif hoja_seleccionada == 'A03':
+                for seccion in detalle['secciones']:
+                    codigo = re.match(r'SECCI[ÓO]N\s+([A-Z](?:\.\d+)*)\s*:', seccion['titulo'].upper())
+                    if not codigo or codigo.group(1) not in SECCIONES_A03:
+                        continue
+                    for tabla in seccion['tablas']:
+                        matriz = _matriz_a02(tabla, None)
+                        matriz['sin_total'] = any(f.get('sin_total') for f in tabla['filas'])
+                        con_origen = any(f.get('tiene_origen') for f in tabla['filas'])
+                        if matriz['sin_total']:
+                            matriz['universo'] = {'con_origen': False}
+                        elif not codigo.group(1).startswith('A.'):
+                            fuente = next(
+                                (f for f in tabla['filas'] if f['tipo_control'].strip().upper() == 'TOTAL'),
+                                tabla['filas'][0] if tabla['filas'] else None,
+                            )
+                            matriz['universo'] = {
+                                'pueblos_originarios': fuente['pueblos_originarios'] if fuente else '—',
+                                'migrantes': fuente['migrantes'] if fuente else '—',
+                                'con_origen': con_origen,
+                            }
+                        elif matriz['filas']:
+                            titulo_seccion = seccion['titulo'].upper()
+                            if titulo_seccion.startswith(('SECCIÓN A.3', 'SECCIÓN A.6')):
+                                # Categorías excluyentes: el dato único es la suma de las filas.
+                                fuente = {
+                                    campo: _sumar_valores(
+                                        [f[campo] for f in matriz['filas']]
+                                    )
+                                    for campo in ('pueblos_originarios', 'migrantes')
+                                }
+                            elif titulo_seccion.startswith('SECCIÓN A.5'):
+                                fuente = matriz['filas'][-1]
+                            else:
+                                fuente = matriz['filas'][0]
+                            matriz['universo'] = {
+                                'pueblos_originarios': fuente['pueblos_originarios'],
+                                'migrantes': fuente['migrantes'],
+                                'con_origen': True,
+                            }
+                        matriz['total_en_tabla'] = True
+                        tabla['matriz_a02'] = matriz
+
     hoja_display = next(
         (hoja['titulo'] for hoja in hojas if hoja['codigo'] == hoja_seleccionada),
         hoja_seleccionada,
@@ -832,7 +986,7 @@ def rem_progresion_view(request):
     detalle_seleccionado = None
     if archivo and hoja_seleccionada and not errores_lectura:
         try:
-            detalle_seleccionado = analizar_archivo(archivo, hoja_seleccionada)
+            detalle_seleccionado = _analizar_sin_totales(archivo, hoja_seleccionada)
         except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
             errores_lectura.append(f"No se pudo analizar {archivo.nombre_original}: {exc}")
 
@@ -1031,7 +1185,7 @@ def reporte_comparativo_view(request):
         clave = (archivo_item.id, hoja)
         if clave not in detalles:
             try:
-                detalles[clave] = analizar_archivo(archivo_item, hoja)
+                detalles[clave] = _analizar_sin_totales(archivo_item, hoja)
             except (OSError, BadZipFile, InvalidFileException, ValueError, KeyError):
                 detalles[clave] = None
         return detalles[clave]
@@ -1158,7 +1312,7 @@ def _datos_avance_exportacion(request):
             raise Http404("La hoja REM seleccionada no existe en el archivo del período.")
         if not hoja:
             return ano, mes, hoja, seccion, []
-        detalle = analizar_archivo(archivo, hoja)
+        detalle = _analizar_sin_totales(archivo, hoja)
     except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
         raise Http404(f"No se pudo analizar {archivo.nombre_original}: {exc}") from exc
 

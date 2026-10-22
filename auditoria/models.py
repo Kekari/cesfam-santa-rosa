@@ -8,6 +8,7 @@ class RegistroAuditoria(models.Model):
         ('LOGOUT', 'Cierre de Sesión'),
         ('CARGA_REM', 'Carga de Archivo REM'),
         ('RECALCULAR_REM', 'Recálculo de Indicadores'),
+        ('ELIMINAR_REM', 'Eliminación de Archivo REM'),
         ('CREAR_PARAMETRO', 'Creación de Parámetro / Meta'),
         ('EDITAR_PARAMETRO', 'Edición de Parámetro / Mapeo de Celda'),
         ('ELIMINAR_PARAMETRO', 'Eliminación de Parámetro'),

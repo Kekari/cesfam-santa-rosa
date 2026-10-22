@@ -63,6 +63,12 @@
                             <a href="{% url 'rem_reprocesar' a.id %}" class="btn btn-secondary btn-sm" title="Re-calcular según nuevos mapeos de celdas">
                                 <i class="fas fa-rotate"></i> Re-procesar
                             </a>
+                            <form method="post" action="{% url 'rem_eliminar' a.id %}" style="display: inline;" onsubmit="return confirm('¿Eliminar esta planilla REM? Esta acción no se puede deshacer.');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-danger btn-sm" title="Eliminar planilla cargada y sus mediciones asociadas">
+                                    <i class="fas fa-trash"></i> Eliminar
+                                </button>
+                            </form>
                             {% endif %}
                         </td>
                     </tr>

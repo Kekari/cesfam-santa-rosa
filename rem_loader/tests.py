@@ -1,4 +1,5 @@
 from io import BytesIO
+from decimal import Decimal
 
 from django.contrib.auth.models import User
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -6,8 +7,10 @@ from django.test import TestCase
 from django.urls import reverse
 from openpyxl import Workbook
 
+from accounts.models import PerfilUsuario
+from metas.models import IndicadorMeta, MetaSanitaria, ProgramaSalud
 from .analysis import listar_hojas_rem, parsear_hoja_rem
-from .models import ArchivoREM
+from .models import ArchivoREM, RegistroMedicionREM
 
 
 def crear_planilla_rem(
@@ -1700,3 +1703,62 @@ class CargaSinMapeosTests(TestCase):
         self.assertTrue(ok)
         self.assertTrue(archivo.procesado)
         self.assertEqual(archivo.total_indicadores_calculados, 0)
+
+
+class HistorialCargasGestionTests(TestCase):
+    def setUp(self):
+        self.gestor = User.objects.create_user('gestor_rem', password='pass123')
+        PerfilUsuario.objects.filter(user=self.gestor).update(rol='GESTOR_INFORMACION')
+        self.sin_permiso = User.objects.create_user('jefe_rem', password='pass123')
+        PerfilUsuario.objects.filter(user=self.sin_permiso).update(rol='JEFE_PROGRAMA')
+
+        self.archivo = ArchivoREM.objects.create(
+            ano=2026,
+            mes=6,
+            nombre_original='junio.xlsx',
+            subido_por=self.gestor,
+            archivo=SimpleUploadedFile('junio.xlsx', crear_planilla_rem(total=12)),
+        )
+
+        programa = ProgramaSalud.objects.create(codigo='REM', nombre='REM')
+        meta = MetaSanitaria.objects.create(
+            codigo='REM-A01',
+            nombre='REM-A01',
+            programa=programa,
+            meta_esperada=Decimal('80'),
+        )
+        indicador = IndicadorMeta.objects.create(
+            meta=meta,
+            codigo='IND-REM-A01',
+            nombre='Indicador REM A01',
+            tipo_formula='DIRECTO',
+        )
+        RegistroMedicionREM.objects.create(
+            archivo_rem=self.archivo,
+            indicador=indicador,
+            ano=2026,
+            mes=6,
+            valor_numerador=Decimal('12'),
+            resultado_calculado=Decimal('12'),
+            meta_esperada=Decimal('80'),
+            porcentaje_cumplimiento=Decimal('15'),
+            cumplida=False,
+            en_riesgo=False,
+        )
+
+    def test_gestor_puede_eliminar_planilla_y_mediciones(self):
+        self.client.force_login(self.gestor)
+
+        response = self.client.post(reverse('rem_eliminar', args=[self.archivo.id]))
+
+        self.assertRedirects(response, reverse('rem_historial'))
+        self.assertFalse(ArchivoREM.objects.filter(id=self.archivo.id).exists())
+        self.assertEqual(RegistroMedicionREM.objects.count(), 0)
+
+    def test_usuario_sin_permiso_no_puede_eliminar(self):
+        self.client.force_login(self.sin_permiso)
+
+        response = self.client.post(reverse('rem_eliminar', args=[self.archivo.id]))
+
+        self.assertRedirects(response, reverse('dashboard'))
+        self.assertTrue(ArchivoREM.objects.filter(id=self.archivo.id).exists())
