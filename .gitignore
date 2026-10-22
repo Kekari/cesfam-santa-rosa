@@ -8,7 +8,7 @@ __pycache__/
 *.py[cod]
 *$py.class
 
-# Archivos de entorno privados (opcional, dejamos .env.example)
+# Archivos de entorno privados
 .env
 
 # Archivos de medios subidos en pruebas

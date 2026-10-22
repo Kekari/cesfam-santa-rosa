@@ -12,7 +12,6 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 
 import os
 from pathlib import Path
-import urllib.parse
 from dotenv import load_dotenv
 
 # Cargar variables de entorno desde .env
@@ -75,41 +74,29 @@ TEMPLATES = [
 
 WSGI_APPLICATION = 'cesfam_project.wsgi.application'
 
-# Database Configuration (SupaBase PostgreSQL con fallback a SQLite)
-DATABASE_URL = os.getenv('DATABASE_URL', '').strip()
-SUPABASE_HOST = os.getenv('SUPABASE_DB_HOST', '').strip()
-
-if DATABASE_URL:
-    url = urllib.parse.urlparse(DATABASE_URL)
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': url.path[1:],
-            'USER': url.username,
-            'PASSWORD': urllib.parse.unquote(url.password or ''),
-            'HOST': url.hostname,
-            'PORT': url.port or '5432',
-        }
-    }
-elif SUPABASE_HOST:
-    DATABASES = {
-        'default': {
-            'ENGINE': 'django.db.backends.postgresql',
-            'NAME': os.getenv('SUPABASE_DB_NAME', 'postgres'),
-            'USER': os.getenv('SUPABASE_DB_USER', 'postgres'),
-            'PASSWORD': os.getenv('SUPABASE_DB_PASSWORD', ''),
-            'HOST': SUPABASE_HOST,
-            'PORT': os.getenv('SUPABASE_DB_PORT', '5432'),
-        }
-    }
-else:
+# Base de datos: MySQL (WAMP) por defecto; SQLite solo con DB_ENGINE=sqlite
+if os.getenv('DB_ENGINE', 'mysql').strip().lower() == 'sqlite':
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.sqlite3',
             'NAME': BASE_DIR / 'db.sqlite3',
         }
     }
-
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.mysql',
+            'NAME': os.getenv('MYSQL_DATABASE', 'cesfam_santa_rosa'),
+            'USER': os.getenv('MYSQL_USER', 'cesfam_app'),
+            'PASSWORD': os.getenv('MYSQL_PASSWORD', ''),
+            'HOST': os.getenv('MYSQL_HOST', '127.0.0.1'),
+            'PORT': os.getenv('MYSQL_PORT', '3306'),
+            'OPTIONS': {
+                'charset': 'utf8mb4',
+                'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
+            },
+        }
+    }
 # Password validation
 AUTH_PASSWORD_VALIDATORS = [
     {

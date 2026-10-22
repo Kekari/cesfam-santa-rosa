@@ -1678,3 +1678,25 @@ class REMWorkbookAnalysisTests(TestCase):
         self.assertContains(response, 'Enero')
         self.assertContains(response, 'Febrero')
         self.assertContains(response, '20')
+
+
+class CargaSinMapeosTests(TestCase):
+    def test_archivo_valido_sin_mapeos_queda_procesado(self):
+        from .services import procesar_archivo_rem
+
+        usuario = User.objects.create_user('cargador', password='x')
+        libro = Workbook()
+        libro.active.title = 'A01'
+        contenido = BytesIO()
+        libro.save(contenido)
+        archivo = ArchivoREM.objects.create(
+            ano=2026, mes=6, nombre_original='junio.xlsx', subido_por=usuario,
+            archivo=SimpleUploadedFile('junio.xlsx', contenido.getvalue()),
+        )
+
+        ok, _ = procesar_archivo_rem(archivo.id)
+        archivo.refresh_from_db()
+
+        self.assertTrue(ok)
+        self.assertTrue(archivo.procesado)
+        self.assertEqual(archivo.total_indicadores_calculados, 0)

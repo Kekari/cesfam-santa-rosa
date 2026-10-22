@@ -77,11 +77,15 @@ def procesar_archivo_rem(archivo_rem_id, request=None):
         ).select_related('indicador', 'indicador__meta', 'indicador__meta__programa')
 
     if not mapeos.exists():
-        msg = "No se encontraron parámetros ni mapeos de celdas configurados en el sistema."
+        wb.close()
+        msg = ("Archivo cargado correctamente y disponible para Análisis y Progresión REM. "
+               "No hay mapeos de celdas configurados, por lo que no se calcularon indicadores.")
         log_lineas.append(msg)
         archivo_rem.log_procesamiento = "\n".join(log_lineas)
+        archivo_rem.procesado = True
+        archivo_rem.total_indicadores_calculados = 0
         archivo_rem.save()
-        return False, msg
+        return True, msg
 
     procesados_ok = 0
     errores_count = 0

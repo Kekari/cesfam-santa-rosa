@@ -7,28 +7,24 @@ Sistema web integral desarrollado para la gestión, parametrización, procesamie
 ## 🛠️ Stack Tecnológico
 * **Frontend**: HTML5 semántico, CSS3 moderno (diseño institucional clínico y responsivo), JavaScript ES6+ y [Chart.js 4](https://www.chartjs.org/) para visualizaciones gráficas interactivas.
 * **Backend**: Python 3.14 con el framework [Django 5.2](https://www.djangoproject.com/).
-* **Base de Datos**: [SupaBase](https://supabase.com/) (PostgreSQL en la nube) con fallback transparente a SQLite para desarrollo local inmediato.
+* **Base de Datos**: MySQL (WAMP, administrable desde phpMyAdmin), con SQLite opcional para desarrollo local.
 * **Procesamiento de Planillas**: `openpyxl` para lectura dinámica de archivos `.xlsx` y `.xlsm`.
 
 ---
 
 ## 🚀 Puesta en Marcha Rápida
 
-### 1. Conexión a Supabase (PostgreSQL)
-Abre el archivo [`.env`](.env) en la raíz del proyecto y configura tu base de datos de Supabase:
+### 1. Conexión a MySQL (WAMP)
+Crea la base `cesfam_santa_rosa` en phpMyAdmin y configura el archivo [`.env`](.env) de la raíz, que es el único archivo de configuración del proyecto:
 
 ```env
-# Opción directa por URI (obtenida en Supabase -> Project Settings -> Database):
-DATABASE_URL=postgresql://postgres.xxxxxx:[TU-PASSWORD]@aws-0-sa-east-1.pooler.supabase.com:6543/postgres
-
-# O por variables individuales:
-SUPABASE_DB_HOST=db.xxxxxx.supabase.co
-SUPABASE_DB_NAME=postgres
-SUPABASE_DB_USER=postgres
-SUPABASE_DB_PASSWORD=[TU-PASSWORD]
-SUPABASE_DB_PORT=5432
-```
-*(Si dejas estas variables vacías, el sistema utilizará automáticamente la base de datos SQLite local pre-poblada).*
+DB_ENGINE=mysql
+MYSQL_DATABASE=cesfam_santa_rosa
+MYSQL_USER=tu_usuario
+MYSQL_PASSWORD=tu_contraseña
+MYSQL_HOST=127.0.0.1
+MYSQL_PORT=3306
+```*(Con `DB_ENGINE=sqlite` se usa la base local `db.sqlite3`).*
 
 ### 2. Migrar la Base de Datos
 ```bash
