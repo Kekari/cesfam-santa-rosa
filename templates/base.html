@@ -58,21 +58,11 @@
             </a>
             {% endif %}
 
-            <div class="nav-category">CATÁLOGOS Y METAS</div>
-            <a href="{% url 'metas_lista' %}" class="nav-link {% if request.resolver_match.url_name == 'metas_lista' %}active{% endif %}">
-                <i class="fas fa-bullseye"></i>
-                <span>Metas Sanitarias</span>
-            </a>
-            <a href="{% url 'programas_lista' %}" class="nav-link {% if request.resolver_match.url_name == 'programas_lista' %}active{% endif %}">
-                <i class="fas fa-hospital-user"></i>
-                <span>Programas de Salud</span>
-            </a>
-
             {% if user.is_superuser or user.perfil.puede_parametrizar %}
             <div class="nav-category">PARAMETRIZACIÓN</div>
-            <a href="{% url 'mapeos_lista' %}" class="nav-link {% if request.resolver_match.url_name == 'mapeos_lista' %}active{% endif %}">
-                <i class="fas fa-sliders"></i>
-                <span>Mapeo de Celdas REM</span>
+            <a href="{% url 'programas_lista' %}" class="nav-link {% if request.resolver_match.url_name == 'programas_lista' %}active{% endif %}">
+                <i class="fas fa-notes-medical"></i>
+                <span>Programas</span>
             </a>
             {% endif %}
 

@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 
 {% block title %}Dashboard General - CESFAM Santa Rosa{% endblock %}
-{% block page_title %}Dashboard de Metas Sanitarias{% endblock %}
-{% block page_subtitle %}Monitoreo del cumplimiento de metas e indicadores en salud primaria{% endblock %}
+{% block page_title %}Dashboard General REM{% endblock %}
+{% block page_subtitle %}Avance mensual, cumplimiento y alertas por hoja y sección REM{% endblock %}
 
 {% block content %}
 <!-- BARRA DE FILTROS Y EXPORTACIÓN -->
@@ -11,7 +11,7 @@
         <div class="filter-item">
             <i class="fas fa-calendar"></i>
             <span>Año:</span>
-            <select name="ano" class="form-select" onchange="this.form.submit()">
+            <select name="ano" class="form-select" onchange="this.form.hoja.value=''; this.form.seccion.value=''; this.form.submit()">
                 {% for a in anos_disponibles %}
                 <option value="{{ a }}" {% if a == ano_filtro %}selected{% endif %}>{{ a }}</option>
                 {% endfor %}
@@ -19,22 +19,32 @@
         </div>
 
         <div class="filter-item">
-            <i class="fas fa-calendar-days"></i>
-            <span>Mes:</span>
-            <select name="mes" class="form-select" onchange="this.form.submit()">
-                {% for m_num, m_nom in meses_lista %}
-                <option value="{{ m_num }}" {% if m_num == mes_filtro %}selected{% endif %}>{{ m_nom }}</option>
+            <i class="fas fa-table-cells"></i>
+            <span>Hoja REM:</span>
+            <select name="hoja" class="form-select" onchange="this.form.seccion.value=''; this.form.submit()">
+                {% for hoja in hojas %}
+                <option value="{{ hoja.codigo }}" {% if hoja.codigo == hoja_seleccionada %}selected{% endif %}>{{ hoja.titulo }}</option>
                 {% endfor %}
             </select>
         </div>
 
         <div class="filter-item">
-            <i class="fas fa-hospital-user"></i>
-            <span>Programa:</span>
-            <select name="programa" class="form-select" onchange="this.form.submit()">
-                <option value="">-- Todos los Programas --</option>
-                {% for p in programas %}
-                <option value="{{ p.id }}" {% if p.id == programa_filtro %}selected{% endif %}>{{ p.nombre }}</option>
+            <i class="fas fa-layer-group"></i>
+            <span>Sección REM:</span>
+            <select name="seccion" class="form-select" onchange="this.form.submit()">
+                <option value="">Todas las secciones</option>
+                {% for seccion in secciones_disponibles %}
+                <option value="{{ seccion.titulo }}" {% if seccion.titulo == seccion_seleccionada %}selected{% endif %}>{{ seccion.titulo }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="filter-item">
+            <i class="fas fa-calendar-days"></i>
+            <span>Mes:</span>
+            <select name="mes" class="form-select" onchange="this.form.hoja.value=''; this.form.seccion.value=''; this.form.submit()">
+                {% for m_num, m_nom in meses_lista %}
+                <option value="{{ m_num }}" {% if m_num == mes_filtro %}selected{% endif %}>{{ m_nom }}</option>
                 {% endfor %}
             </select>
         </div>
@@ -42,18 +52,27 @@
 
     <!-- BOTONES DE EXPORTACIÓN (RF-09) -->
     <div style="display: flex; gap: 8px;">
-        <a href="{% url 'exportar_excel' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}&programa={{ programa_filtro|default:'' }}" 
+        <a href="{% url 'exportar_excel' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}&hoja={{ hoja_seleccionada }}&seccion={{ seccion_seleccionada|urlencode }}"
            class="btn btn-success btn-sm" title="Exportar reporte en formato Excel institucional">
             <i class="fas fa-file-excel"></i>
             <span>Exportar Excel</span>
         </a>
-        <a href="{% url 'exportar_csv' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}&programa={{ programa_filtro|default:'' }}" 
+        <a href="{% url 'exportar_csv' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}&hoja={{ hoja_seleccionada }}&seccion={{ seccion_seleccionada|urlencode }}"
            class="btn btn-secondary btn-sm" title="Exportar datos planos en CSV">
             <i class="fas fa-file-csv"></i>
             <span>Exportar CSV</span>
         </a>
     </div>
 </div>
+
+{% for error in errores_lectura %}
+<div class="alert alert-danger">{{ error }}</div>
+{% endfor %}
+
+<p class="text-muted" style="margin: -10px 0 18px;">
+    El cumplimiento global es el promedio de avance de los controles con meta mensual configurada.
+    Se considera cumplido desde 100%, en riesgo desde 85% y no cumplido bajo 85%.
+</p>
 
 <!-- TARJETAS DE KPIS PRINCIPALES -->
 <div class="stats-grid">
@@ -73,7 +92,7 @@
         </div>
         <div class="stat-info">
             <div class="stat-value" style="color: #059669;">{{ cumplidas_count }}</div>
-            <div class="stat-label">Metas Cumplidas</div>
+            <div class="stat-label">Controles Cumplidos</div>
         </div>
     </div>
 
@@ -83,7 +102,7 @@
         </div>
         <div class="stat-info">
             <div class="stat-value" style="color: #d97706;">{{ en_riesgo_count }}</div>
-            <div class="stat-label">En Riesgo (Alerta)</div>
+            <div class="stat-label">Controles En Riesgo (>=85%)</div>
         </div>
     </div>
 
@@ -93,7 +112,7 @@
         </div>
         <div class="stat-info">
             <div class="stat-value" style="color: #dc2626;">{{ no_cumplidas_count }}</div>
-            <div class="stat-label">No Cumplidas</div>
+            <div class="stat-label">Controles No Cumplidos</div>
         </div>
     </div>
 
@@ -103,7 +122,7 @@
         </div>
         <div class="stat-info">
             <div class="stat-value">{{ total_indicadores }}</div>
-            <div class="stat-label">Indicadores Evaluados</div>
+            <div class="stat-label">Controles Evaluados</div>
         </div>
     </div>
 </div>
@@ -115,13 +134,31 @@
         <div class="card-header">
             <div class="card-title">
                 <i class="fas fa-chart-column" style="color: var(--primary);"></i>
-                <span>Cumplimiento vs. Meta Esperada (%)</span>
+                <span>Avance mensual por control (meta = 100%)</span>
             </div>
         </div>
         <div class="card-body">
-            <div style="height: 320px; position: relative;">
-                <canvas id="chartBarras"></canvas>
+            {% for item in mediciones %}
+            <div class="dashboard-progress-item">
+                <div class="dashboard-progress-heading">
+                    <strong>{{ item.seccion }}</strong>
+                    <span>{{ item.tipo_control }}</span>
+                </div>
+                <div class="dashboard-progress-track" role="progressbar"
+                     aria-valuemin="0" aria-valuemax="100"
+                     aria-valuenow="{{ item.ancho_avance|floatformat:1 }}"
+                     aria-label="{{ item.tipo_control }}: {{ item.porcentaje|floatformat:1 }}% de avance mensual">
+                    <div class="dashboard-progress-fill"
+                         style="width: {{ item.ancho_avance|floatformat:'2u' }}%;"></div>
+                </div>
+                <div class="dashboard-progress-summary">
+                    <span>{{ item.porcentaje|floatformat:1 }}% de avance</span>
+                    <span>{{ item.total|floatformat:-2 }} / {{ item.meta|floatformat:-2 }}</span>
+                </div>
             </div>
+            {% empty %}
+            <div class="text-muted">No hay controles con meta mensual para los filtros seleccionados.</div>
+            {% endfor %}
         </div>
     </div>
 
@@ -146,7 +183,7 @@
     <div class="card-header">
         <div class="card-title">
             <i class="fas fa-chart-line" style="color: #6366f1;"></i>
-            <span>Tendencia y Evolución Mensual (Año {{ ano_filtro }})</span>
+            <span>Avance mensual promedio (Año {{ ano_filtro }})</span>
         </div>
     </div>
     <div class="card-body">
@@ -161,7 +198,7 @@
     <div class="card-header">
         <div class="card-title">
             <i class="fas fa-table-list" style="color: var(--primary);"></i>
-            <span>Detalle de Mediciones del Mes (Mes {{ mes_filtro }} / {{ ano_filtro }})</span>
+            <span>Detalle de avance REM (Mes {{ mes_filtro }} / {{ ano_filtro }})</span>
         </div>
         <span class="badge badge-info">{{ total_indicadores }} registros</span>
     </div>
@@ -170,45 +207,26 @@
             <table class="custom-table">
                 <thead>
                     <tr>
-                        <th>Código</th>
-                        <th>Programa</th>
-                        <th>Indicador Sanitario</th>
-                        <th style="text-align: right;">Numerador</th>
-                        <th style="text-align: right;">Denominador</th>
-                        <th style="text-align: center;">Resultado</th>
-                        <th style="text-align: center;">Meta Esperada</th>
-                        <th style="text-align: center;">% Cumplimiento</th>
+                        <th>Sección REM</th>
+                        <th>Tipo de control</th>
+                        <th style="text-align: right;">Total del mes</th>
+                        <th style="text-align: center;">Meta mensual</th>
+                        <th style="text-align: center;">Avance mensual</th>
                         <th style="text-align: center;">Semáforo</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for m in mediciones %}
                     <tr>
-                        <td><strong>{{ m.indicador.meta.codigo }}</strong></td>
-                        <td><span class="badge badge-info">{{ m.indicador.meta.programa.nombre }}</span></td>
-                        <td>
-                            <div style="font-weight: 600;">{{ m.indicador.nombre }}</div>
-                            <small class="text-muted">{{ m.indicador.get_tipo_formula_display }}</small>
-                        </td>
-                        <td style="text-align: right; font-family: monospace;">{{ m.valor_numerador|floatformat:0 }}</td>
-                        <td style="text-align: right; font-family: monospace;">
-                            {% if m.valor_denominador is not None %}
-                                {{ m.valor_denominador|floatformat:0 }}
-                            {% else %}
-                                <span class="text-muted">-</span>
-                            {% endif %}
-                        </td>
-                        <td style="text-align: center; font-weight: 700; font-size: 14px;">
-                            {{ m.resultado_calculado }}%
-                        </td>
-                        <td style="text-align: center; color: var(--text-muted);">
-                            {{ m.meta_esperada }}%
-                        </td>
-                        <td style="text-align: center; font-weight: 700; 
+                        <td><strong>{{ m.seccion }}</strong></td>
+                        <td>{{ m.tipo_control }}</td>
+                        <td style="text-align: right; font-family: monospace;">{{ m.total|floatformat:-2 }}</td>
+                        <td style="text-align: center; color: var(--text-muted);">{{ m.meta|floatformat:-2 }}</td>
+                        <td style="text-align: center; font-weight: 700;
                             {% if m.cumplida %}color: #059669;
                             {% elif m.en_riesgo %}color: #d97706;
                             {% else %}color: #dc2626;{% endif %}">
-                            {{ m.porcentaje_cumplimiento }}%
+                            {{ m.porcentaje|floatformat:1 }}%
                         </td>
                         <td style="text-align: center;">
                             {% if m.cumplida %}
@@ -228,9 +246,13 @@
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="9" style="text-align: center; padding: 40px; color: #94a3b8;">
+                        <td colspan="6" style="text-align: center; padding: 40px; color: #94a3b8;">
                             <i class="fas fa-folder-open" style="font-size: 32px; margin-bottom: 12px; display: block;"></i>
-                            No hay datos calculados para el período seleccionado (Mes {{ mes_filtro }} / {{ ano_filtro }}).
+                            {% if archivo_seleccionado %}
+                                No hay controles con meta mensual configurada para los filtros seleccionados.
+                            {% else %}
+                                No hay un archivo REM cargado para el período seleccionado (Mes {{ mes_filtro }} / {{ ano_filtro }}).
+                            {% endif %}
                             <div style="margin-top: 8px;">
                                 {% if user.perfil.puede_cargar_rem %}
                                 <a href="{% url 'rem_subir' %}" class="btn btn-primary btn-sm">
@@ -251,50 +273,6 @@
 {% block extra_js %}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
-    // Datos inyectados desde Django
-    const labels = {{ chart_labels|safe }};
-    const datosObtenidos = {{ chart_obtenido|safe }};
-    const datosMetas = {{ chart_meta|safe }};
-
-    // 1. Gráfico de Barras Comparativo
-    const ctxBarras = document.getElementById('chartBarras');
-    if (ctxBarras && labels.length > 0) {
-        new Chart(ctxBarras, {
-            type: 'bar',
-            data: {
-                labels: labels,
-                datasets: [
-                    {
-                        label: 'Resultado Obtenido (%)',
-                        data: datosObtenidos,
-                        backgroundColor: '#0284c7',
-                        borderRadius: 6,
-                    },
-                    {
-                        label: 'Meta Esperada (%)',
-                        data: datosMetas,
-                        backgroundColor: '#cbd5e1',
-                        borderRadius: 6,
-                    }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        max: 100,
-                        ticks: { callback: v => v + '%' }
-                    }
-                },
-                plugins: {
-                    legend: { position: 'bottom' }
-                }
-            }
-        });
-    }
-
     // 2. Gráfico de Dona: Estado de Indicadores
     const ctxDona = document.getElementById('chartDona');
     if (ctxDona) {
@@ -328,7 +306,7 @@ document.addEventListener('DOMContentLoaded', function() {
             data: {
                 labels: {{ tendencia_labels|safe }},
                 datasets: [{
-                    label: 'Cumplimiento Promedio Mensual (%)',
+                    label: 'Avance promedio mensual (%)',
                     data: {{ tendencia_valores|safe }},
                     borderColor: '#6366f1',
                     backgroundColor: 'rgba(99, 102, 241, 0.1)',
@@ -345,7 +323,6 @@ document.addEventListener('DOMContentLoaded', function() {
                 scales: {
                     y: {
                         beginAtZero: true,
-                        max: 100,
                         ticks: { callback: v => v + '%' }
                     }
                 },

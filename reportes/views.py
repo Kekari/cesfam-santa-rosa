@@ -82,106 +82,322 @@ def _rangos_seccion_rem(section_title, section_ranges, all_ranges):
 
 @login_required
 def dashboard_view(request):
-    perfil = getattr(request.user, 'perfil', None)
-    
-    # Parámetros de filtro
-    ano_actual = timezone.now().year
-    ano_filtro = int(request.GET.get('ano', 2026))
-    mes_filtro = request.GET.get('mes', '')
-    mes_filtro = int(mes_filtro) if mes_filtro.isdigit() else 3 # Mes 3 por defecto
-    programa_filtro = request.GET.get('programa', '')
-
-    # Filtrado de programas según permisos de rol
-    programas_qs = ProgramaSalud.objects.filter(activo=True)
-    if perfil and perfil.es_jefe_programa:
-        prog_asignado = perfil.programa_asignado
-        if prog_asignado:
-            programas_qs = programas_qs.filter(Q(id=prog_asignado.id) | Q(es_transversal=True))
-            if not programa_filtro:
-                programa_filtro = str(prog_asignado.id)
-        else:
-            programas_qs = programas_qs.filter(es_transversal=True)
-
-    # Filtrar mediciones
-    mediciones_qs = RegistroMedicionREM.objects.filter(
-        ano=ano_filtro,
-        mes=mes_filtro
-    ).select_related('indicador', 'indicador__meta', 'indicador__meta__programa')
-
-    if programa_filtro:
-        mediciones_qs = mediciones_qs.filter(indicador__meta__programa_id=programa_filtro)
-    elif perfil and perfil.es_jefe_programa:
-        # Restringir mediciones a programas permitidos
-        prog_ids = list(programas_qs.values_list('id', flat=True))
-        mediciones_qs = mediciones_qs.filter(indicador__meta__programa_id__in=prog_ids)
-
-    # Métricas de resumen
-    total_indicadores = mediciones_qs.count()
-    cumplidas_count = mediciones_qs.filter(cumplida=True).count()
-    en_riesgo_count = mediciones_qs.filter(en_riesgo=True).count()
-    no_cumplidas_count = total_indicadores - cumplidas_count - en_riesgo_count
-    if no_cumplidas_count < 0:
-        no_cumplidas_count = 0
-
-    promedio_cumplimiento = mediciones_qs.aggregate(avg=Avg('porcentaje_cumplimiento'))['avg'] or 0
-    promedio_cumplimiento = round(promedio_cumplimiento, 1)
-
-    tasa_cumplimiento = round((cumplidas_count / total_indicadores * 100), 1) if total_indicadores > 0 else 0
-
-    # Preparar datos para los gráficos de Chart.js
-    chart_labels = []
-    chart_obtenido = []
-    chart_meta = []
-    
-    for m in mediciones_qs:
-        nombre_corto = f"{m.indicador.codigo}: {m.indicador.meta.nombre[:25]}..."
-        chart_labels.append(nombre_corto)
-        chart_obtenido.append(float(m.resultado_calculado))
-        chart_meta.append(float(m.meta_esperada))
-
-    # Gráfico de tendencia mensual (evolución del año para el programa o promedio)
-    tendencia_labels = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
-    tendencia_valores = []
-    for mes_idx in range(1, 13):
-        qs_m = RegistroMedicionREM.objects.filter(ano=ano_filtro, mes=mes_idx)
-        if programa_filtro:
-            qs_m = qs_m.filter(indicador__meta__programa_id=programa_filtro)
-        elif perfil and perfil.es_jefe_programa:
-            prog_ids = list(programas_qs.values_list('id', flat=True))
-            qs_m = qs_m.filter(indicador__meta__programa_id__in=prog_ids)
-            
-        prom_m = qs_m.aggregate(avg=Avg('porcentaje_cumplimiento'))['avg']
-        tendencia_valores.append(round(float(prom_m), 1) if prom_m is not None else None)
-
-    # Años disponibles para selector
-    anos_disponibles = list(RegistroMedicionREM.objects.values_list('ano', flat=True).distinct().order_by('-ano'))
+    archivos = ArchivoREM.objects.order_by('-ano', '-mes', '-subido_el', '-id')
+    anos_disponibles = list(
+        ArchivoREM.objects.values_list('ano', flat=True).distinct().order_by('-ano')
+    )
     if not anos_disponibles:
-        anos_disponibles = [2026, 2025]
+        anos_disponibles = [timezone.now().year]
 
-    meses_lista = MESES_REM
+    raw_ano = request.GET.get('ano', '')
+    ano_filtro = int(raw_ano) if raw_ano.isdigit() else anos_disponibles[0]
+    if ano_filtro not in anos_disponibles:
+        ano_filtro = anos_disponibles[0]
 
-    context = {
-        'mediciones': mediciones_qs,
+    meses_ano = list(
+        archivos.filter(ano=ano_filtro).values_list('mes', flat=True).distinct()
+    )
+    raw_mes = request.GET.get('mes', '')
+    mes_filtro = int(raw_mes) if raw_mes.isdigit() else 0
+    if mes_filtro not in meses_ano:
+        mes_filtro = max(meses_ano) if meses_ano else 3
+    meses_disponibles = [
+        (mes, nombre) for mes, nombre in MESES_REM
+        if mes in meses_ano
+    ]
+    if not meses_disponibles:
+        meses_disponibles = MESES_REM
+
+    archivo = archivos.filter(ano=ano_filtro, mes=mes_filtro).first()
+    hojas = []
+    secciones_disponibles = []
+    errores_lectura = []
+    hoja_seleccionada = request.GET.get('hoja', '')
+    seccion_seleccionada = request.GET.get('seccion', '')
+    detalle = None
+
+    if archivo:
+        if not archivo.archivo.storage.exists(archivo.archivo.name):
+            errores_lectura.append(
+                f"No existe el archivo guardado para {archivo.nombre_original}."
+            )
+        else:
+            try:
+                hojas = _hojas_permitidas(request, archivo)
+            except (OSError, BadZipFile, InvalidFileException) as exc:
+                errores_lectura.append(f"No se pudo leer {archivo.nombre_original}: {exc}")
+
+    codigos_hojas = {hoja['codigo'] for hoja in hojas}
+    if hoja_seleccionada and hoja_seleccionada not in codigos_hojas:
+        raise Http404("La hoja REM seleccionada no existe en el archivo del período.")
+    if not hoja_seleccionada and hojas:
+        hoja_seleccionada = hojas[0]['codigo']
+
+    if archivo and hoja_seleccionada and not errores_lectura:
+        try:
+            detalle = analizar_archivo(archivo, hoja_seleccionada)
+        except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
+            errores_lectura.append(f"No se pudo analizar {archivo.nombre_original}: {exc}")
+
+    if detalle:
+        secciones_hoja = [
+            {
+                'titulo': seccion['titulo'],
+                'tipos_control': list(dict.fromkeys(
+                    fila['tipo_control']
+                    for tabla in seccion['tablas']
+                    for fila in tabla['filas']
+                )),
+            }
+            for seccion in detalle['secciones']
+        ]
+        controles_con_meta = set(
+            MetaMensualProgresionREM.objects.filter(
+                ano=ano_filtro,
+                mes=mes_filtro,
+                hoja=hoja_seleccionada,
+            ).values_list('seccion', 'tipo_control')
+        )
+        secciones_disponibles = [
+            {
+                'titulo': seccion['titulo'],
+                'tipos_control': [
+                    tipo_control for tipo_control in seccion['tipos_control']
+                    if (seccion['titulo'], tipo_control) in controles_con_meta
+                ],
+            }
+            for seccion in secciones_hoja
+            if any(
+                (seccion['titulo'], tipo_control) in controles_con_meta
+                for tipo_control in seccion['tipos_control']
+            )
+        ]
+        if seccion_seleccionada and seccion_seleccionada not in {
+            seccion['titulo'] for seccion in secciones_disponibles
+        }:
+            raise Http404("La sección seleccionada no existe en la hoja REM.")
+
+    mediciones = _construir_avances_rem(
+        detalle,
+        ano_filtro,
+        mes_filtro,
+        hoja_seleccionada,
+        seccion_seleccionada,
+    )
+    total_indicadores = len(mediciones)
+    cumplidas_count = sum(item['cumplida'] for item in mediciones)
+    en_riesgo_count = sum(item['en_riesgo'] for item in mediciones)
+    no_cumplidas_count = total_indicadores - cumplidas_count - en_riesgo_count
+    promedio_cumplimiento = round(
+        sum((item['porcentaje'] for item in mediciones), Decimal('0'))
+        / total_indicadores,
+        1,
+    ) if total_indicadores else 0
+    tasa_cumplimiento = round(cumplidas_count / total_indicadores * 100, 1) if total_indicadores else 0
+
+    tendencia_labels = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
+    tendencia_valores = [None] * 12
+    if hoja_seleccionada:
+        archivos_por_mes = {}
+        for item in archivos.filter(ano=ano_filtro).order_by('mes', '-subido_el', '-id'):
+            archivos_por_mes.setdefault(item.mes, item)
+        for mes_idx, archivo_mes in archivos_por_mes.items():
+            if mes_idx == mes_filtro and not errores_lectura:
+                datos_mes = mediciones
+            else:
+                try:
+                    if not archivo_mes.archivo.storage.exists(archivo_mes.archivo.name):
+                        raise FileNotFoundError(
+                            f"No existe el archivo guardado para {archivo_mes.nombre_original}."
+                        )
+                    hojas_mes = listar_hojas_archivo(archivo_mes)
+                    if hoja_seleccionada not in {hoja['codigo'] for hoja in hojas_mes}:
+                        continue
+                    detalle_mes = analizar_archivo(archivo_mes, hoja_seleccionada)
+                    datos_mes = _construir_avances_rem(
+                        detalle_mes,
+                        ano_filtro,
+                        mes_idx,
+                        hoja_seleccionada,
+                        seccion_seleccionada,
+                    )
+                except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
+                    errores_lectura.append(
+                        f"No se pudo calcular la tendencia de {archivo_mes.nombre_original}: {exc}"
+                    )
+                    continue
+            if datos_mes:
+                promedio_mes = sum(
+                    (item['porcentaje'] for item in datos_mes), Decimal('0')
+                ) / len(datos_mes)
+                tendencia_valores[mes_idx - 1] = round(float(promedio_mes), 1)
+
+    return render(request, 'reportes/dashboard.html', {
+        'mediciones': mediciones,
         'total_indicadores': total_indicadores,
         'cumplidas_count': cumplidas_count,
         'en_riesgo_count': en_riesgo_count,
         'no_cumplidas_count': no_cumplidas_count,
         'promedio_cumplimiento': promedio_cumplimiento,
         'tasa_cumplimiento': tasa_cumplimiento,
-        'programas': programas_qs,
         'anos_disponibles': anos_disponibles,
-        'meses_lista': meses_lista,
+        'meses_lista': meses_disponibles,
         'ano_filtro': ano_filtro,
         'mes_filtro': mes_filtro,
-        'programa_filtro': int(programa_filtro) if programa_filtro else None,
-        # Gráficos
+        'hojas': hojas,
+        'hoja_seleccionada': hoja_seleccionada,
+        'secciones_disponibles': secciones_disponibles,
+        'seccion_seleccionada': seccion_seleccionada,
+        'archivo_seleccionado': archivo,
+        'errores_lectura': errores_lectura,
+        'tendencia_labels': tendencia_labels,
+        'tendencia_valores': tendencia_valores,
+    })
+
+
+def _construir_avances_rem(detalle, ano, mes, hoja, seccion_filtro=''):
+    if not detalle:
+        return []
+
+    metas = {
+        (meta.seccion, meta.tipo_control): meta
+        for meta in MetaMensualProgresionREM.objects.filter(
+            ano=ano,
+            mes=mes,
+            hoja=hoja,
+        )
+    }
+    avances = []
+    for seccion in detalle['secciones']:
+        if seccion_filtro and seccion['titulo'] != seccion_filtro:
+            continue
+        tipos_control = dict.fromkeys(
+            fila['tipo_control']
+            for tabla in seccion['tablas']
+            for fila in tabla['filas']
+        )
+        for tipo_control in tipos_control:
+            meta = metas.get((seccion['titulo'], tipo_control))
+            if not meta:
+                continue
+            total = _total_seccion_control_rem(detalle, seccion['titulo'], tipo_control)
+            porcentaje = total / meta.valor_meta * Decimal('100')
+            cumplida = porcentaje >= Decimal('100')
+            en_riesgo = not cumplida and porcentaje >= Decimal('85')
+            avances.append({
+                'seccion': seccion['titulo'],
+                'tipo_control': tipo_control,
+                'total': total,
+                'meta': meta.valor_meta,
+                'porcentaje': porcentaje,
+                'ancho_avance': min(float(porcentaje), 100),
+                'cumplida': cumplida,
+                'en_riesgo': en_riesgo,
+            })
+    return avances
+
+
+def _datos_dashboard_jefatura(request, perfil):
+    programas = ProgramaSalud.objects.filter(activo=True)
+    programa_asignado = perfil.programa_asignado
+    if programa_asignado:
+        programas = programas.filter(
+            Q(id=programa_asignado.id) | Q(es_transversal=True)
+        )
+    else:
+        programas = programas.filter(es_transversal=True)
+    programas_ids = list(programas.values_list('id', flat=True))
+
+    anos_disponibles = list(
+        RegistroMedicionREM.objects.values_list('ano', flat=True)
+        .distinct().order_by('-ano')
+    ) or [2026, 2025]
+    raw_ano = request.GET.get('ano', '')
+    ano = int(raw_ano) if raw_ano.isdigit() else anos_disponibles[0]
+    if ano not in anos_disponibles:
+        ano = anos_disponibles[0]
+    raw_mes = request.GET.get('mes', '')
+    mes = int(raw_mes) if raw_mes.isdigit() else 3
+    if not 1 <= mes <= 12:
+        mes = 3
+
+    default_programa = str(programa_asignado.id) if programa_asignado else ''
+    programa_raw = request.GET.get('programa', default_programa)
+    permitted_ids = {str(programa_id) for programa_id in programas_ids}
+    programa = programa_raw if programa_raw in permitted_ids else default_programa
+
+    mediciones = RegistroMedicionREM.objects.filter(
+        ano=ano,
+        mes=mes,
+    ).select_related('indicador', 'indicador__meta', 'indicador__meta__programa')
+    if programa:
+        mediciones = mediciones.filter(indicador__meta__programa_id=programa)
+    else:
+        mediciones = mediciones.filter(indicador__meta__programa_id__in=programas_ids)
+
+    total = mediciones.count()
+    cumplidas = mediciones.filter(cumplida=True).count()
+    en_riesgo = mediciones.filter(en_riesgo=True).count()
+    no_cumplidas = max(total - cumplidas - en_riesgo, 0)
+    promedio = mediciones.aggregate(avg=Avg('porcentaje_cumplimiento'))['avg'] or 0
+
+    chart_labels = [
+        f"{item.indicador.codigo}: {item.indicador.meta.nombre[:25]}..."
+        for item in mediciones
+    ]
+    chart_obtenido = [float(item.resultado_calculado) for item in mediciones]
+    chart_meta = [float(item.meta_esperada) for item in mediciones]
+    tendencia = []
+    for mes_idx in range(1, 13):
+        qs_mes = RegistroMedicionREM.objects.filter(ano=ano, mes=mes_idx)
+        if programa:
+            qs_mes = qs_mes.filter(indicador__meta__programa_id=programa)
+        else:
+            qs_mes = qs_mes.filter(indicador__meta__programa_id__in=programas_ids)
+        promedio_mes = qs_mes.aggregate(avg=Avg('porcentaje_cumplimiento'))['avg']
+        tendencia.append(round(float(promedio_mes), 1) if promedio_mes is not None else None)
+
+    return {
+        'mediciones': mediciones,
+        'total_indicadores': total,
+        'cumplidas_count': cumplidas,
+        'en_riesgo_count': en_riesgo,
+        'no_cumplidas_count': no_cumplidas,
+        'promedio_cumplimiento': round(promedio, 1),
+        'tasa_cumplimiento': round(cumplidas / total * 100, 1) if total else 0,
+        'programas': programas,
+        'anos_disponibles': anos_disponibles,
+        'meses_lista': MESES_REM,
+        'ano_filtro': ano,
+        'mes_filtro': mes,
+        'programa_filtro': int(programa) if programa else None,
         'chart_labels': chart_labels,
         'chart_obtenido': chart_obtenido,
         'chart_meta': chart_meta,
-        'tendencia_labels': tendencia_labels,
-        'tendencia_valores': tendencia_valores,
+        'tendencia_labels': ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'],
+        'tendencia_valores': tendencia,
     }
-    return render(request, 'reportes/dashboard.html', context)
+
+
+def _dashboard_jefatura_view(request, perfil):
+    return render(
+        request,
+        'reportes/dashboard_jefatura.html',
+        _datos_dashboard_jefatura(request, perfil),
+    )
+
+
+def _hojas_permitidas(request, archivo):
+    """Hojas REM visibles: un jefe de programa solo ve la hoja de su programa (REM-<hoja>)."""
+    hojas = listar_hojas_archivo(archivo)
+    perfil = getattr(request.user, 'perfil', None)
+    if request.user.is_superuser or not (perfil and perfil.es_jefe_programa):
+        return hojas
+    programa = perfil.programa_asignado
+    if not programa or not programa.codigo.startswith('REM-'):
+        return []
+    codigo_hoja = programa.codigo[len('REM-'):]
+    return [hoja for hoja in hojas if hoja['codigo'] == codigo_hoja]
 
 
 @login_required
@@ -212,7 +428,7 @@ def rem_analisis_view(request):
         try:
             if not archivo.archivo.storage.exists(archivo.archivo.name):
                 raise FileNotFoundError(f"No existe el archivo guardado para {archivo.nombre_original}.")
-            hojas = listar_hojas_archivo(archivo)
+            hojas = _hojas_permitidas(request, archivo)
         except (OSError, BadZipFile, InvalidFileException) as exc:
             error_lectura = str(exc)
             hojas = []
@@ -224,7 +440,7 @@ def rem_analisis_view(request):
                 )
                 continue
             try:
-                hojas_candidato = listar_hojas_archivo(candidato)
+                hojas_candidato = _hojas_permitidas(request, candidato)
             except (OSError, BadZipFile, InvalidFileException) as exc:
                 errores_archivos.append(f"No se pudo leer {candidato.nombre_original}: {exc}")
                 continue
@@ -599,7 +815,7 @@ def rem_progresion_view(request):
             )
         else:
             try:
-                hojas = listar_hojas_archivo(archivo)
+                hojas = _hojas_permitidas(request, archivo)
             except (OSError, BadZipFile, InvalidFileException) as exc:
                 errores_lectura.append(f"No se pudo leer {archivo.nombre_original}: {exc}")
 
@@ -672,14 +888,10 @@ def rem_progresion_view(request):
         )
         raw_meta = request.POST.get('valor_meta', '').strip()
         try:
-            valor_meta = Decimal(raw_meta.replace(',', '.'))
-            if (
-                not seccion_valida
-                or not valor_meta.is_finite()
-                or valor_meta <= 0
-                or valor_meta > Decimal('9999999999.99')
-                or valor_meta.as_tuple().exponent < -2
-            ):
+            if not seccion_valida or not re.fullmatch(r'\d{1,10}', raw_meta):
+                raise InvalidOperation
+            valor_meta = Decimal(int(raw_meta))
+            if valor_meta <= 0:
                 raise InvalidOperation
             MetaMensualProgresionREM.objects.update_or_create(
                 ano=archivo.ano,
@@ -701,7 +913,7 @@ def rem_progresion_view(request):
                 f"{reverse('rem_progresion')}?{query.urlencode()}"
             )
         except (InvalidOperation, ValueError):
-            error_meta = "Ingresa una meta mensual numérica mayor que cero."
+            error_meta = "Ingresa una meta mensual como número entero mayor que cero."
 
     metas_mes = {}
     if archivo and hoja_seleccionada:
@@ -796,57 +1008,221 @@ def reporte_comparativo_view(request):
     """
     Reporte comparativo histórico respecto a años anteriores (RF-07).
     """
-    perfil = getattr(request.user, 'perfil', None)
-    programas_qs = ProgramaSalud.objects.filter(activo=True)
-    if perfil and perfil.es_jefe_programa:
-        prog_asignado = perfil.programa_asignado
-        if prog_asignado:
-            programas_qs = programas_qs.filter(Q(id=prog_asignado.id) | Q(es_transversal=True))
-        else:
-            programas_qs = programas_qs.filter(es_transversal=True)
+    # Último archivo cargado por (año, mes)
+    archivos_por_periodo = {}
+    for item in ArchivoREM.objects.order_by('subido_el', 'id'):
+        archivos_por_periodo[(item.ano, item.mes)] = item
+    anos_disponibles = sorted({ano for ano, _ in archivos_por_periodo}, reverse=True)
 
-    indicador_id = request.GET.get('indicador', '')
-    indicadores_qs = IndicadorMeta.objects.filter(activo=True).select_related('meta', 'meta__programa')
-    if perfil and perfil.es_jefe_programa:
-        prog_ids = list(programas_qs.values_list('id', flat=True))
-        indicadores_qs = indicadores_qs.filter(meta__programa_id__in=prog_ids)
+    raw_ano = request.GET.get('ano', '')
+    ano_seleccionado = int(raw_ano) if raw_ano.isdigit() else None
+    if ano_seleccionado is not None and ano_seleccionado not in anos_disponibles:
+        ano_seleccionado = None
+    anos_mostrar = [ano_seleccionado] if ano_seleccionado else anos_disponibles
 
-    indicador_seleccionado = None
-    if indicador_id:
-        indicador_seleccionado = IndicadorMeta.objects.filter(id=indicador_id).first()
-    elif indicadores_qs.exists():
-        indicador_seleccionado = indicadores_qs.first()
+    hoja_seleccionada = request.GET.get('hoja', '')
+    seccion_seleccionada = request.GET.get('seccion', '')
+    tipo_control_seleccionado = request.GET.get('tipo_control', '')
+
+    errores_lectura = []
+    detalles = {}
+
+    def _detalle(archivo_item, hoja):
+        clave = (archivo_item.id, hoja)
+        if clave not in detalles:
+            try:
+                detalles[clave] = analizar_archivo(archivo_item, hoja)
+            except (OSError, BadZipFile, InvalidFileException, ValueError, KeyError):
+                detalles[clave] = None
+        return detalles[clave]
+
+    # Hojas: las del archivo más reciente
+    hojas = []
+    referencia = None
+    if archivos_por_periodo:
+        referencia = max(archivos_por_periodo.values(), key=lambda a: (a.ano, a.mes))
+        try:
+            hojas = _hojas_permitidas(request, referencia)
+        except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
+            errores_lectura.append(f"No se pudo leer {referencia.nombre_original}: {exc}")
+
+    codigos_hojas = {h['codigo'] for h in hojas}
+    if hoja_seleccionada not in codigos_hojas:
+        hoja_seleccionada = hojas[0]['codigo'] if hojas else ''
+    hoja_display = next(
+        (h['titulo'] for h in hojas if h['codigo'] == hoja_seleccionada), hoja_seleccionada
+    )
+
+    secciones = []
+    if referencia and hoja_seleccionada:
+        detalle_ref = _detalle(referencia, hoja_seleccionada)
+        if detalle_ref:
+            for seccion in detalle_ref['secciones']:
+                tipos = list(dict.fromkeys(
+                    fila['tipo_control']
+                    for tabla in seccion['tablas']
+                    for fila in tabla['filas']
+                ))
+                if tipos:
+                    secciones.append({'titulo': seccion['titulo'], 'tipos_control': tipos})
+
+    titulos_secciones = {s['titulo'] for s in secciones}
+    if seccion_seleccionada not in titulos_secciones:
+        seccion_seleccionada = secciones[0]['titulo'] if secciones else ''
+    seccion_actual = next((s for s in secciones if s['titulo'] == seccion_seleccionada), None)
+    tipos_control_disponibles = seccion_actual['tipos_control'] if seccion_actual else []
+    if tipo_control_seleccionado not in tipos_control_disponibles:
+        tipo_control_seleccionado = tipos_control_disponibles[0] if tipos_control_disponibles else ''
 
     comparativa_datos = []
-    if indicador_seleccionado:
-        # Obtener datos de los últimos 3 años (2024, 2025, 2026)
-        anos = [2024, 2025, 2026]
-        for ano in anos:
-            mediciones_ano = RegistroMedicionREM.objects.filter(
-                indicador=indicador_seleccionado,
-                ano=ano
-            ).order_by('mes')
-            
-            mensual_vals = [None] * 12
-            for m in mediciones_ano:
-                if 1 <= m.mes <= 12:
-                    mensual_vals[m.mes - 1] = float(m.resultado_calculado)
-
-            prom = mediciones_ano.aggregate(avg=Avg('resultado_calculado'))['avg']
-            prom_val = round(float(prom), 1) if prom is not None else 0
-
+    if hoja_seleccionada and seccion_seleccionada and tipo_control_seleccionado:
+        metas = {
+            (m.ano, m.mes): m.valor_meta
+            for m in MetaMensualProgresionREM.objects.filter(
+                hoja=hoja_seleccionada,
+                seccion=seccion_seleccionada,
+                tipo_control=tipo_control_seleccionado,
+            )
+        }
+        for ano in sorted(anos_mostrar):
+            totales = [None] * 12
+            porcentajes = [None] * 12
+            for mes in range(1, 13):
+                archivo_mes = archivos_por_periodo.get((ano, mes))
+                if not archivo_mes:
+                    continue
+                detalle = _detalle(archivo_mes, hoja_seleccionada)
+                if not detalle:
+                    continue
+                total = _total_seccion_control_rem(
+                    detalle, seccion_seleccionada, tipo_control_seleccionado
+                )
+                totales[mes - 1] = float(total)
+                meta = metas.get((ano, mes))
+                if meta:
+                    porcentajes[mes - 1] = round(float(total / meta * 100), 1)
+            con_total = [v for v in totales if v is not None]
+            con_pct = [v for v in porcentajes if v is not None]
             comparativa_datos.append({
                 'ano': ano,
-                'valores': mensual_vals,
-                'promedio': prom_val,
-                'meta': float(indicador_seleccionado.meta.meta_esperada)
+                'totales': totales,
+                'porcentajes': porcentajes,
+                'suma': sum(con_total) if con_total else None,
+                'promedio_pct': round(sum(con_pct) / len(con_pct), 1) if con_pct else None,
             })
 
     return render(request, 'reportes/comparativo.html', {
-        'indicadores': indicadores_qs,
-        'indicador_seleccionado': indicador_seleccionado,
+        'anos_disponibles': anos_disponibles,
+        'ano_seleccionado': ano_seleccionado,
+        'hojas': hojas,
+        'hoja_seleccionada': hoja_seleccionada,
+        'hoja_display': hoja_display,
+        'secciones': secciones,
+        'seccion_seleccionada': seccion_seleccionada,
+        'tipos_control_disponibles': tipos_control_disponibles,
+        'tipo_control_seleccionado': tipo_control_seleccionado,
         'comparativa_datos': comparativa_datos,
+        'datos_grafico': [
+            {'ano': c['ano'], 'totales': c['totales']} for c in comparativa_datos
+        ],
+        'errores_lectura': errores_lectura,
     })
+
+
+def _datos_avance_exportacion(request):
+    anos_disponibles = list(
+        ArchivoREM.objects.values_list('ano', flat=True).distinct().order_by('-ano')
+    )
+    raw_ano = request.GET.get('ano', '')
+    ano = int(raw_ano) if raw_ano.isdigit() else (
+        anos_disponibles[0] if anos_disponibles else timezone.now().year
+    )
+    raw_mes = request.GET.get('mes', '')
+    mes = int(raw_mes) if raw_mes.isdigit() and 1 <= int(raw_mes) <= 12 else 3
+    archivo = ArchivoREM.objects.filter(ano=ano, mes=mes).order_by(
+        '-subido_el', '-id'
+    ).first()
+    hoja = request.GET.get('hoja', '')
+    seccion = request.GET.get('seccion', '')
+    if not archivo:
+        return ano, mes, hoja, seccion, []
+    if not archivo.archivo.storage.exists(archivo.archivo.name):
+        raise Http404(f"No existe el archivo guardado para {archivo.nombre_original}.")
+
+    try:
+        hojas = listar_hojas_archivo(archivo)
+        codigos_hojas = {item['codigo'] for item in hojas}
+        if not hoja and hojas:
+            hoja = hojas[0]['codigo']
+        if hoja and hoja not in codigos_hojas:
+            raise Http404("La hoja REM seleccionada no existe en el archivo del período.")
+        if not hoja:
+            return ano, mes, hoja, seccion, []
+        detalle = analizar_archivo(archivo, hoja)
+    except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
+        raise Http404(f"No se pudo analizar {archivo.nombre_original}: {exc}") from exc
+
+    secciones_disponibles = {
+        item['titulo']
+        for item in detalle['secciones']
+        if any(tabla['filas'] for tabla in item['tablas'])
+    }
+    if seccion and seccion not in secciones_disponibles:
+        raise Http404("La sección seleccionada no existe en la hoja REM.")
+    mediciones = _construir_avances_rem(detalle, ano, mes, hoja, seccion)
+    return ano, mes, hoja, seccion, mediciones
+
+
+def _exportar_excel_jefatura(request, perfil):
+    datos = _datos_dashboard_jefatura(request, perfil)
+    workbook = openpyxl.Workbook()
+    worksheet = workbook.active
+    worksheet.title = f"Metas REM {datos['mes_filtro']}-{datos['ano_filtro']}"
+    headers = [
+        "Código Meta", "Programa", "Indicador", "Numerador", "Denominador",
+        "Resultado", "Meta Esperada", "% Cumplimiento", "Estado",
+    ]
+    worksheet.append(headers)
+    for medicion in datos['mediciones']:
+        estado = (
+            "CUMPLIDA" if medicion.cumplida
+            else "EN RIESGO" if medicion.en_riesgo
+            else "NO CUMPLIDA"
+        )
+        worksheet.append([
+            medicion.indicador.meta.codigo,
+            medicion.indicador.meta.programa.nombre,
+            medicion.indicador.nombre,
+            float(medicion.valor_numerador),
+            float(medicion.valor_denominador) if medicion.valor_denominador is not None else "",
+            float(medicion.resultado_calculado),
+            float(medicion.meta_esperada),
+            float(medicion.porcentaje_cumplimiento),
+            estado,
+        ])
+    for column in worksheet.columns:
+        worksheet.column_dimensions[get_column_letter(column[0].column)].width = max(
+            max(len(str(cell.value or '')) for cell in column) + 2,
+            12,
+        )
+
+    response = HttpResponse(
+        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    )
+    response['Content-Disposition'] = (
+        f"attachment; filename=\"CESFAM_Metas_{datos['ano_filtro']}_M{datos['mes_filtro']}.xlsx\""
+    )
+    registrar_evento(
+        accion='EXPORTAR_EXCEL',
+        modulo='Reportes',
+        descripcion=(
+            f"Exportación de reporte del programa (Mes {datos['mes_filtro']}/"
+            f"{datos['ano_filtro']}, {datos['mediciones'].count()} registros)."
+        ),
+        request=request,
+    )
+    workbook.save(response)
+    return response
 
 
 @login_required
@@ -855,28 +1231,14 @@ def exportar_excel(request):
     Exportación de reportes a archivo Excel .xlsx con formato institucional (RF-09).
     """
     perfil = getattr(request.user, 'perfil', None)
-    ano = int(request.GET.get('ano', 2026))
-    mes = int(request.GET.get('mes', 3))
-    programa_id = request.GET.get('programa', '')
-
-    mediciones_qs = RegistroMedicionREM.objects.filter(
-        ano=ano,
-        mes=mes
-    ).select_related('indicador', 'indicador__meta', 'indicador__meta__programa')
-
-    if programa_id:
-        mediciones_qs = mediciones_qs.filter(indicador__meta__programa_id=programa_id)
-    elif perfil and perfil.es_jefe_programa:
-        prog_asignado = perfil.programa_asignado
-        if prog_asignado:
-            mediciones_qs = mediciones_qs.filter(Q(indicador__meta__programa=prog_asignado) | Q(indicador__meta__programa__es_transversal=True))
-        else:
-            mediciones_qs = mediciones_qs.filter(indicador__meta__programa__es_transversal=True)
+    if perfil and perfil.es_jefe_programa:
+        return _exportar_excel_jefatura(request, perfil)
+    ano, mes, hoja, seccion, mediciones = _datos_avance_exportacion(request)
 
     # Crear libro de Excel
     wb = openpyxl.Workbook()
     ws = wb.active
-    ws.title = f"Metas REM {mes}-{ano}"
+    ws.title = f"Avance REM {mes}-{ano}"
 
     # Estilos institucionales
     font_titulo = Font(name="Calibri", size=15, bold=True, color="1E3A8A")
@@ -898,15 +1260,15 @@ def exportar_excel(request):
     # Encabezado institucional
     ws['A1'] = "CESFAM SANTA ROSA - TEMUCO"
     ws['A1'].font = font_titulo
-    ws['A2'] = f"Reporte de Cumplimiento de Metas Sanitarias - Período: Mes {mes} / {ano}"
+    ws['A2'] = f"Avance mensual REM - Período: Mes {mes} / {ano} - Hoja {hoja}"
     ws['A2'].font = font_subtitulo
     ws['A3'] = f"Generado el {timezone.now().strftime('%d/%m/%Y %H:%M:%S')} por {request.user.get_full_name() or request.user.username}"
     ws['A3'].font = font_subtitulo
 
     # Cabeceras de tabla
     headers = [
-        "Código Meta", "Programa de Salud", "Indicador", "Numerador",
-        "Denominador", "Resultado Obtenido", "Meta Esperada", "% Cumplimiento", "Estado de Meta"
+        "Sección REM", "Tipo de control", "Total del mes",
+        "Meta mensual", "Avance mensual (%)", "Estado"
     ]
     
     row_num = 5
@@ -918,32 +1280,37 @@ def exportar_excel(request):
         cell.border = thin_border
 
     # Llenado de filas
-    for m in mediciones_qs:
+    for m in mediciones:
         row_num += 1
-        estado_str = "CUMPLIDA" if m.cumplida else ("EN RIESGO" if m.en_riesgo else "NO CUMPLIDA")
-        fill_estado = fill_cumplida if m.cumplida else (fill_riesgo if m.en_riesgo else fill_nocumple)
+        estado_str = (
+            "CUMPLIDA" if m['cumplida']
+            else "EN RIESGO" if m['en_riesgo']
+            else "NO CUMPLIDA"
+        )
+        fill_estado = (
+            fill_cumplida if m['cumplida']
+            else fill_riesgo if m['en_riesgo']
+            else fill_nocumple
+        )
 
         valores = [
-            m.indicador.meta.codigo,
-            m.indicador.meta.programa.nombre,
-            m.indicador.nombre,
-            float(m.valor_numerador),
-            float(m.valor_denominador) if m.valor_denominador is not None else "N/A",
-            f"{m.resultado_calculado}%",
-            f"{m.meta_esperada}%",
-            f"{m.porcentaje_cumplimiento}%",
+            m['seccion'],
+            m['tipo_control'],
+            float(m['total']),
+            float(m['meta']),
+            f"{m['porcentaje']:.1f}%",
             estado_str
         ]
 
         for col_idx, val in enumerate(valores, 1):
             cell = ws.cell(row=row_num, column=col_idx, value=val)
             cell.border = thin_border
-            if col_idx in [1, 4, 5, 6, 7, 8, 9]:
+            if col_idx in [3, 4, 5, 6]:
                 cell.alignment = Alignment(horizontal="center", vertical="center")
             else:
                 cell.alignment = Alignment(horizontal="left", vertical="center")
 
-            if col_idx == 9:
+            if col_idx == 6:
                 cell.fill = fill_estado
                 cell.font = Font(bold=True)
 
@@ -957,12 +1324,12 @@ def exportar_excel(request):
     registrar_evento(
         accion='EXPORTAR_EXCEL',
         modulo='Reportes',
-        descripcion=f"Exportación de reporte a Excel (Mes {mes}/{ano}, {mediciones_qs.count()} registros).",
+        descripcion=f"Exportación de avance REM a Excel (Mes {mes}/{ano}, hoja {hoja}, {len(mediciones)} controles).",
         request=request
     )
 
     response = HttpResponse(content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-    response['Content-Disposition'] = f'attachment; filename="CESFAM_Metas_{ano}_M{mes}.xlsx"'
+    response['Content-Disposition'] = f'attachment; filename="CESFAM_Avance_REM_{ano}_M{mes}.xlsx"'
     wb.save(response)
     return response
 
@@ -973,58 +1340,87 @@ def exportar_csv(request):
     Exportación de datos a CSV con codificación UTF-8 compatible con Excel (RF-09).
     """
     perfil = getattr(request.user, 'perfil', None)
-    ano = int(request.GET.get('ano', 2026))
-    mes = int(request.GET.get('mes', 3))
-    programa_id = request.GET.get('programa', '')
+    if perfil and perfil.es_jefe_programa:
+        datos = _datos_dashboard_jefatura(request, perfil)
+        mediciones = datos['mediciones']
+        ano = datos['ano_filtro']
+        mes = datos['mes_filtro']
+        response = HttpResponse(content_type='text/csv; charset=utf-8')
+        response['Content-Disposition'] = (
+            f'attachment; filename="CESFAM_Metas_{ano}_M{mes}.csv"'
+        )
+        response.write('\ufeff')
+        writer = csv.writer(response, delimiter=';')
+        writer.writerow([
+            "Codigo_Meta", "Programa", "Indicador", "Ano", "Mes",
+            "Numerador", "Denominador", "Resultado_Obtenido_Pct",
+            "Meta_Esperada_Pct", "Cumplimiento_Meta_Pct", "Estado",
+        ])
+        for medicion in mediciones:
+            estado = (
+                "CUMPLIDA" if medicion.cumplida
+                else "EN RIESGO" if medicion.en_riesgo
+                else "NO CUMPLIDA"
+            )
+            writer.writerow([
+                medicion.indicador.meta.codigo,
+                medicion.indicador.meta.programa.nombre,
+                medicion.indicador.nombre,
+                ano,
+                mes,
+                medicion.valor_numerador,
+                medicion.valor_denominador if medicion.valor_denominador is not None else "",
+                medicion.resultado_calculado,
+                medicion.meta_esperada,
+                medicion.porcentaje_cumplimiento,
+                estado,
+            ])
+        registrar_evento(
+            accion='EXPORTAR_CSV',
+            modulo='Reportes',
+            descripcion=(
+                f"Exportación de reporte del programa (Mes {mes}/{ano}, "
+                f"{mediciones.count()} registros)."
+            ),
+            request=request,
+        )
+        return response
 
-    mediciones_qs = RegistroMedicionREM.objects.filter(
-        ano=ano,
-        mes=mes
-    ).select_related('indicador', 'indicador__meta', 'indicador__meta__programa')
-
-    if programa_id:
-        mediciones_qs = mediciones_qs.filter(indicador__meta__programa_id=programa_id)
-    elif perfil and perfil.es_jefe_programa:
-        prog_asignado = perfil.programa_asignado
-        if prog_asignado:
-            mediciones_qs = mediciones_qs.filter(Q(indicador__meta__programa=prog_asignado) | Q(indicador__meta__programa__es_transversal=True))
-        else:
-            mediciones_qs = mediciones_qs.filter(indicador__meta__programa__es_transversal=True)
+    ano, mes, hoja, seccion, mediciones = _datos_avance_exportacion(request)
 
     response = HttpResponse(content_type='text/csv; charset=utf-8')
-    response['Content-Disposition'] = f'attachment; filename="CESFAM_Metas_{ano}_M{mes}.csv"'
+    response['Content-Disposition'] = f'attachment; filename="CESFAM_Avance_REM_{ano}_M{mes}.csv"'
     # UTF-8 BOM para que Excel en Windows reconozca tildes y caracteres en español
     response.write('\ufeff')
 
     writer = csv.writer(response, delimiter=';')
     writer.writerow([
-        "Codigo_Meta", "Programa", "Indicador", "Ano", "Mes",
-        "Numerador", "Denominador", "Resultado_Obtenido_Pct",
-        "Meta_Esperada_Pct", "Cumplimiento_Meta_Pct", "Cumplida", "En_Riesgo", "Estado"
+        "Ano", "Mes", "Hoja_REM", "Seccion_REM", "Tipo_Control",
+        "Total_Mes", "Meta_Mensual", "Avance_Mensual_Pct", "Estado"
     ])
 
-    for m in mediciones_qs:
-        estado = "CUMPLIDA" if m.cumplida else ("EN RIESGO" if m.en_riesgo else "NO CUMPLIDA")
+    for m in mediciones:
+        estado = (
+            "CUMPLIDA" if m['cumplida']
+            else "EN RIESGO" if m['en_riesgo']
+            else "NO CUMPLIDA"
+        )
         writer.writerow([
-            m.indicador.meta.codigo,
-            m.indicador.meta.programa.nombre,
-            m.indicador.nombre,
-            m.ano,
-            m.mes,
-            m.valor_numerador,
-            m.valor_denominador if m.valor_denominador is not None else "",
-            m.resultado_calculado,
-            m.meta_esperada,
-            m.porcentaje_cumplimiento,
-            "SI" if m.cumplida else "NO",
-            "SI" if m.en_riesgo else "NO",
+            ano,
+            mes,
+            hoja,
+            m['seccion'],
+            m['tipo_control'],
+            m['total'],
+            m['meta'],
+            round(m['porcentaje'], 1),
             estado
         ])
 
     registrar_evento(
         accion='EXPORTAR_CSV',
         modulo='Reportes',
-        descripcion=f"Exportación de datos a CSV (Mes {mes}/{ano}, {mediciones_qs.count()} registros).",
+        descripcion=f"Exportación de avance REM a CSV (Mes {mes}/{ano}, hoja {hoja}, {len(mediciones)} controles).",
         request=request
     )
 

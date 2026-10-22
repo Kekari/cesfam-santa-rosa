@@ -1,0 +1,176 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard de Programa - CESFAM Santa Rosa{% endblock %}
+{% block page_title %}Dashboard de Metas Sanitarias{% endblock %}
+{% block page_subtitle %}Vista restringida a su programa asignado y programas transversales{% endblock %}
+
+{% block content %}
+<div class="alert alert-info">
+    El dashboard global por secciones REM está disponible para perfiles directivos.
+    Esta vista conserva el acceso restringido a su programa asignado.
+</div>
+
+<div class="filter-bar">
+    <form method="get" class="filter-group">
+        <div class="filter-item">
+            <i class="fas fa-calendar"></i>
+            <span>Año:</span>
+            <select name="ano" class="form-select" onchange="this.form.submit()">
+                {% for ano in anos_disponibles %}
+                <option value="{{ ano }}" {% if ano == ano_filtro %}selected{% endif %}>{{ ano }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-calendar-days"></i>
+            <span>Mes:</span>
+            <select name="mes" class="form-select" onchange="this.form.submit()">
+                {% for mes_num, mes_nombre in meses_lista %}
+                <option value="{{ mes_num }}" {% if mes_num == mes_filtro %}selected{% endif %}>{{ mes_nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-hospital-user"></i>
+            <span>Programa:</span>
+            <select name="programa" class="form-select" onchange="this.form.submit()">
+                <option value="">Todos mis programas permitidos</option>
+                {% for programa in programas %}
+                <option value="{{ programa.id }}" {% if programa.id == programa_filtro %}selected{% endif %}>{{ programa.nombre }}</option>
+                {% endfor %}
+            </select>
+        </div>
+    </form>
+    <div style="display: flex; gap: 8px;">
+        <a href="{% url 'exportar_excel' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}&programa={{ programa_filtro|default:'' }}"
+           class="btn btn-success btn-sm">
+            <i class="fas fa-file-excel"></i> Exportar Excel
+        </a>
+        <a href="{% url 'exportar_csv' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}&programa={{ programa_filtro|default:'' }}"
+           class="btn btn-secondary btn-sm">
+            <i class="fas fa-file-csv"></i> Exportar CSV
+        </a>
+    </div>
+</div>
+
+<div class="stats-grid">
+    <div class="stat-card"><div class="stat-value">{{ promedio_cumplimiento }}%</div><div class="stat-label">Cumplimiento promedio</div></div>
+    <div class="stat-card"><div class="stat-value" style="color: #059669;">{{ cumplidas_count }}</div><div class="stat-label">Metas cumplidas</div></div>
+    <div class="stat-card"><div class="stat-value" style="color: #d97706;">{{ en_riesgo_count }}</div><div class="stat-label">En riesgo</div></div>
+    <div class="stat-card"><div class="stat-value" style="color: #dc2626;">{{ no_cumplidas_count }}</div><div class="stat-label">No cumplidas</div></div>
+    <div class="stat-card"><div class="stat-value">{{ total_indicadores }}</div><div class="stat-label">Indicadores evaluados</div></div>
+</div>
+
+<div style="display: grid; grid-template-columns: 2fr 1fr; gap: 20px; margin-bottom: 24px;">
+    <div class="card">
+        <div class="card-header"><div class="card-title">Resultado vs. meta esperada (%)</div></div>
+        <div class="card-body"><div style="height: 320px; position: relative;"><canvas id="chartBarras"></canvas></div></div>
+    </div>
+    <div class="card">
+        <div class="card-header"><div class="card-title">Estado de indicadores</div></div>
+        <div class="card-body"><div style="height: 320px; position: relative;"><canvas id="chartDona"></canvas></div></div>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header"><div class="card-title">Tendencia mensual ({{ ano_filtro }})</div></div>
+    <div class="card-body"><div style="height: 240px; position: relative;"><canvas id="chartLinea"></canvas></div></div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        <div class="card-title">Detalle de mediciones ({{ mes_filtro }} / {{ ano_filtro }})</div>
+        <span class="badge badge-info">{{ total_indicadores }} registros</span>
+    </div>
+    <div class="card-body" style="padding: 0;">
+        <div class="table-responsive">
+            <table class="custom-table">
+                <thead>
+                    <tr>
+                        <th>Código</th><th>Programa</th><th>Indicador</th>
+                        <th style="text-align: right;">Numerador</th>
+                        <th style="text-align: right;">Denominador</th>
+                        <th style="text-align: center;">Resultado</th>
+                        <th style="text-align: center;">Meta esperada</th>
+                        <th style="text-align: center;">% cumplimiento</th>
+                        <th style="text-align: center;">Estado</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for medicion in mediciones %}
+                    <tr>
+                        <td><strong>{{ medicion.indicador.meta.codigo }}</strong></td>
+                        <td><span class="badge badge-info">{{ medicion.indicador.meta.programa.nombre }}</span></td>
+                        <td>{{ medicion.indicador.nombre }}</td>
+                        <td style="text-align: right;">{{ medicion.valor_numerador|floatformat:0 }}</td>
+                        <td style="text-align: right;">{% if medicion.valor_denominador is not None %}{{ medicion.valor_denominador|floatformat:0 }}{% else %}—{% endif %}</td>
+                        <td style="text-align: center;">{{ medicion.resultado_calculado }}%</td>
+                        <td style="text-align: center;">{{ medicion.meta_esperada }}%</td>
+                        <td style="text-align: center;">{{ medicion.porcentaje_cumplimiento }}%</td>
+                        <td style="text-align: center;">
+                            {% if medicion.cumplida %}<span class="badge badge-success">CUMPLIDA</span>
+                            {% elif medicion.en_riesgo %}<span class="badge badge-warning">EN RIESGO</span>
+                            {% else %}<span class="badge badge-danger">NO CUMPLIDA</span>{% endif %}
+                        </td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="9" style="text-align: center; padding: 40px;">No hay mediciones para el período y programa seleccionados.</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const labels = {{ chart_labels|safe }};
+    const obtenidos = {{ chart_obtenido|safe }};
+    const metas = {{ chart_meta|safe }};
+    const barras = document.getElementById('chartBarras');
+    if (barras && labels.length) {
+        new Chart(barras, {
+            type: 'bar',
+            data: { labels, datasets: [
+                { label: 'Resultado obtenido (%)', data: obtenidos, backgroundColor: '#0284c7' },
+                { label: 'Meta esperada (%)', data: metas, backgroundColor: '#cbd5e1' }
+            ]},
+            options: { responsive: true, maintainAspectRatio: false, scales: {
+                y: { beginAtZero: true, max: 100, ticks: { callback: value => value + '%' } }
+            }}
+        });
+    }
+    const dona = document.getElementById('chartDona');
+    if (dona) {
+        new Chart(dona, {
+            type: 'doughnut',
+            data: { labels: ['Cumplidas', 'En riesgo', 'No cumplidas'], datasets: [{
+                data: [{{ cumplidas_count }}, {{ en_riesgo_count }}, {{ no_cumplidas_count }}],
+                backgroundColor: ['#10b981', '#f59e0b', '#ef4444']
+            }]},
+            options: { responsive: true, maintainAspectRatio: false, cutout: '70%' }
+        });
+    }
+    const linea = document.getElementById('chartLinea');
+    if (linea) {
+        new Chart(linea, {
+            type: 'line',
+            data: { labels: {{ tendencia_labels|safe }}, datasets: [{
+                label: 'Cumplimiento promedio (%)',
+                data: {{ tendencia_valores|safe }},
+                borderColor: '#6366f1',
+                backgroundColor: 'rgba(99, 102, 241, 0.1)',
+                fill: true,
+                tension: 0.3,
+                spanGaps: true
+            }]},
+            options: { responsive: true, maintainAspectRatio: false, scales: {
+                y: { beginAtZero: true, max: 100, ticks: { callback: value => value + '%' } }
+            }}
+        });
+    }
+});
+</script>
+{% endblock %}

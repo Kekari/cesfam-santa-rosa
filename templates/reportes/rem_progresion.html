@@ -103,8 +103,8 @@
             <input type="hidden" name="meta_tipo_control" value="{{ item.tipo_control }}">
             <div class="filter-item">
                 <label for="meta-{{ item.form_id }}">Meta mensual:</label>
-                <input id="meta-{{ item.form_id }}" name="valor_meta" type="number" min="0.01" step="0.01"
-                       class="form-control" value="{{ item.meta|default_if_none:'' }}" required>
+                <input id="meta-{{ item.form_id }}" name="valor_meta"                 type="number" min="1" step="1" inputmode="numeric"
+                                       class="form-control" value="{% if item.meta != None %}{{ item.meta|floatformat:0 }}{% endif %}" required>
             </div>
             <button type="submit" class="btn btn-primary">
                 <i class="fas fa-save"></i> Guardar meta

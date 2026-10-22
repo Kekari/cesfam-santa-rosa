@@ -58,8 +58,8 @@ Todos los usuarios de prueba tienen la contraseña: **`cesfam2026!`**
 | **`admin`** | Gestor de Información (Admin) | Acceso total: Gestión de usuarios, parametrización de celdas, subida de REM, bitácora de auditoría y reportes. |
 | **`directora`** | Directora del CESFAM | Visualización de todos los dashboards y reportes, exportación a Excel/CSV. *Restricción: No modifica parámetros ni sube REM.* |
 | **`subdireccion`** | Subdirección Clínica y Adm. | Visualización total, carga de REM, ajuste y parametrización de celdas REM. |
-| **`jefe_cardio`** | Jefe de Programa (Cardiovascular) | Dashboard y reportes aislados para el **Programa de Salud Cardiovascular** y transversales. Exportación de su área. |
-| **`jefe_infantil`** | Jefe de Programa (Infantil) | Dashboard y reportes para el **Programa Infantil** y transversales. |
+| **`jefe_cardio`** | Jefe de Programa (Cardiovascular) | Dashboard y reportes restringidos al **Programa de Salud Cardiovascular** y transversales. Exportación de su área. |
+| **`jefe_infantil`** | Jefe de Programa (Infantil) | Dashboard y reportes restringidos al **Programa Infantil** y transversales. |
 
 ---
 
@@ -68,11 +68,8 @@ Todos los usuarios de prueba tienen la contraseña: **`cesfam2026!`**
 * **RF-01 & RF-02 (Autenticación y Roles)**: Control de acceso RBAC estricto según perfil institucional.
 * **RF-03 (Carga Manual de REM)**: Subida de archivos Excel (`.xlsx` o `.xlsm`), lectura de celdas y cálculo automático de numeradores, denominadores y % de cumplimiento.
 * **RF-04 & RF-11 (Parametrización Dinámica sin Programación)**: Panel donde el Gestor o Subdirección pueden cambiar la hoja y celda de origen de cualquier indicador si el MINSAL traslada filas o columnas mes a mes.
-* **RF-05, RF-06 & RF-08 (Dashboards y Reportes Gráficos)**: 
-  * Tarjetas de KPIs (Cumplimiento global, cumplidas, en alerta, no cumplidas).
-  * Gráfico de Barras (Cumplimiento vs. Meta esperada).
-  * Gráfico de Dona (Distribución de estados).
-  * Gráfico de Líneas (Evolución histórica mensual).
-  * Tabla con semáforo de alerta (Verde, Amarillo, Rojo).
+* **Dashboard General REM para Administración, Dirección y Subdirección**: Filtros por año, sección REM, hoja REM y mes; evalúa cada tipo de control por sección usando la meta mensual registrada en Progresión REM. El cumplimiento global es el promedio del avance de los controles con meta: cumplida desde 100%, en riesgo desde 85% y no cumplida bajo 85%. Los controles sin meta mensual no se incluyen.
+* **Dashboard de jefaturas**: Conserva la vista anterior restringida al programa asignado y programas transversales; no expone el avance global por secciones REM.
+* **RF-05, RF-06 & RF-08 (Dashboards y Reportes Gráficos)**: KPIs de avance y estado, gráfico comparativo del avance frente al 100%, distribución de estados, evolución mensual y detalle por sección/tipo de control.
 * **RF-07 (Comparativas Históricas)**: Comparación interanual (2024 vs 2025 vs 2026) con gráficos y matrices mensuales.
-* **RF-09 (Exportación de Datos - Reemplazo de Power BI)**: Botones para descargar reportes completos en **Excel (.xlsx)** con estilos institucionales o en **CSV** estructurado.
+* **RF-09 (Exportación de Datos - Reemplazo de Power BI)**: Exportación de los filtros y resultados visibles del dashboard en **Excel (.xlsx)** o **CSV**; las jefaturas siguen exportando únicamente datos autorizados para sus programas.

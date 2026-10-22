@@ -1,20 +1,46 @@
 {% extends "base.html" %}
 
 {% block title %}Reporte Comparativo Histórico - CESFAM Santa Rosa{% endblock %}
-{% block page_title %}Comparativa Histórica Interanual{% endblock %}
-{% block page_subtitle %}Evolución de metas sanitarias respecto a períodos anteriores (RF-07){% endblock %}
+{% block page_title %}Comparativa Histórica{% endblock %}
+{% block page_subtitle %}Totales mensuales por sección REM y cumplimiento respecto a la meta mensual{% endblock %}
 
 {% block content %}
 <div class="filter-bar">
-    <form method="get" class="filter-group">
+    <form method="get" class="filter-group" style="flex-wrap: wrap; gap: 12px;">
         <div class="filter-item">
-            <i class="fas fa-bullseye"></i>
-            <span>Seleccionar Indicador:</span>
-            <select name="indicador" class="form-select" onchange="this.form.submit()" style="min-width: 320px;">
-                {% for ind in indicadores %}
-                <option value="{{ ind.id }}" {% if indicador_seleccionado and ind.id == indicador_seleccionado.id %}selected{% endif %}>
-                    [{{ ind.codigo }}] {{ ind.meta.nombre|truncatechars:45 }}
-                </option>
+            <i class="fas fa-calendar"></i>
+            <span>Año:</span>
+            <select name="ano" class="form-select" onchange="this.form.submit()">
+                <option value="">Todos</option>
+                {% for a in anos_disponibles %}
+                <option value="{{ a }}" {% if a == ano_seleccionado %}selected{% endif %}>{{ a }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-file-alt"></i>
+            <span>Hoja:</span>
+            <select name="hoja" class="form-select" onchange="this.form.submit()">
+                {% for h in hojas %}
+                <option value="{{ h.codigo }}" {% if h.codigo == hoja_seleccionada %}selected{% endif %}>{{ h.titulo }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-layer-group"></i>
+            <span>Sección:</span>
+            <select name="seccion" class="form-select" onchange="this.form.submit()" style="min-width: 280px;">
+                {% for s in secciones %}
+                <option value="{{ s.titulo }}" {% if s.titulo == seccion_seleccionada %}selected{% endif %}>{{ s.titulo|truncatechars:60 }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="filter-item">
+            <i class="fas fa-filter"></i>
+            <span>Control:</span>
+            <select name="tipo_control" class="form-select" onchange="this.form.submit()">
+                {% for t in tipos_control_disponibles %}
+                <option value="{{ t }}" {% if t == tipo_control_seleccionado %}selected{% endif %}>{{ t }}</option>
                 {% endfor %}
             </select>
         </div>
@@ -26,14 +52,18 @@
     </div>
 </div>
 
-{% if indicador_seleccionado %}
+{% for e in errores_lectura %}
+<div class="alert alert-warning">{{ e }}</div>
+{% endfor %}
+
+{% if comparativa_datos %}
 <div class="card">
     <div class="card-header">
         <div class="card-title">
             <i class="fas fa-chart-line" style="color: var(--primary);"></i>
-            <span>Evolución Histórica: {{ indicador_seleccionado.codigo }} - {{ indicador_seleccionado.nombre }}</span>
+            <span>Pacientes por mes: {{ hoja_display }} · {{ seccion_seleccionada|truncatechars:70 }}</span>
         </div>
-        <span class="badge badge-info">Meta: {{ indicador_seleccionado.meta.meta_esperada }}%</span>
+        <span class="badge badge-info">{{ tipo_control_seleccionado }}</span>
     </div>
     <div class="card-body">
         <div style="height: 350px; position: relative;">
@@ -46,7 +76,7 @@
     <div class="card-header">
         <div class="card-title">
             <i class="fas fa-table" style="color: var(--secondary);"></i>
-            <span>Matriz de Cumplimiento Mensual por Año</span>
+            <span>Matriz de Cumplimiento Mensual (% sobre meta mensual)</span>
         </div>
     </div>
     <div class="card-body" style="padding: 0;">
@@ -57,32 +87,24 @@
                         <th style="text-align: left;">Año</th>
                         <th>Ene</th><th>Feb</th><th>Mar</th><th>Abr</th><th>May</th><th>Jun</th>
                         <th>Jul</th><th>Ago</th><th>Sep</th><th>Oct</th><th>Nov</th><th>Dic</th>
-                        <th>Promedio Anual</th>
+                        <th>Promedio</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for c in comparativa_datos %}
                     <tr>
                         <td style="text-align: left;"><strong>{{ c.ano }}</strong></td>
-                        {% for val in c.valores %}
+                        {% for val in c.porcentajes %}
                         <td>
                             {% if val is not None %}
-                                <span style="font-weight: 600; {% if val >= c.meta %}color: #059669;{% else %}color: #d97706;{% endif %}">
-                                    {{ val }}%
-                                </span>
+                                <span style="font-weight: 600; {% if val >= 100 %}color: #059669;{% else %}color: #d97706;{% endif %}">{{ val }}%</span>
                             {% else %}
-                                <span class="text-muted">-</span>
+                                <span class="text-muted" title="Sin dato o sin meta mensual">-</span>
                             {% endif %}
                         </td>
                         {% endfor %}
-                        <td style="font-weight: 800; font-size: 14px; background-color: #f8fafc;">
-                            {{ c.promedio }}%
-                        </td>
-                    </tr>
-                    {% empty %}
-                    <tr>
-                        <td colspan="14" style="text-align: center; padding: 30px; color: #94a3b8;">
-                            Sin datos históricos disponibles para este indicador.
+                        <td style="font-weight: 800; background-color: #f8fafc;">
+                            {% if c.promedio_pct is not None %}{{ c.promedio_pct }}%{% else %}-{% endif %}
                         </td>
                     </tr>
                     {% endfor %}
@@ -93,64 +115,50 @@
 </div>
 {% else %}
 <div class="alert alert-warning">
-    No hay indicadores sanitarios disponibles para comparar.
+    No hay archivos REM, hojas o secciones disponibles para comparar.
 </div>
 {% endif %}
 {% endblock %}
 
 {% block extra_js %}
-{% if indicador_seleccionado %}
+{% if comparativa_datos %}
+{{ datos_grafico|json_script:"datos-comparativo" }}
 <script>
 document.addEventListener('DOMContentLoaded', function() {
     const ctx = document.getElementById('chartComparativo');
     if (!ctx) return;
 
     const meses = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
-    const colores = ['#94a3b8', '#0ea5e9', '#0284c7']; // 2024, 2025, 2026
+    const colores = ['#94a3b8', '#0ea5e9', '#0284c7', '#059669', '#d97706', '#7c3aed'];
+    const beige = '#f5deb3';
+    const datos = JSON.parse(document.getElementById('datos-comparativo').textContent);
 
-    const datasets = [];
-    {% for c in comparativa_datos %}
-    datasets.push({
-        label: 'Año {{ c.ano }}',
-        data: {{ c.valores|safe }},
-        borderColor: colores[{{ forloop.counter0 }} % colores.length],
-        backgroundColor: colores[{{ forloop.counter0 }} % colores.length],
-        tension: 0.3,
-        pointRadius: 5,
-        spanGaps: true
-    });
-    {% endfor %}
-
-    // Línea de referencia de meta esperada
-    const metaValor = {{ indicador_seleccionado.meta.meta_esperada }};
-    datasets.push({
-        label: 'Meta Esperada (' + metaValor + '%)',
-        data: Array(12).fill(metaValor),
-        borderColor: '#dc2626',
-        borderDash: [6, 6],
-        pointRadius: 0,
-        fill: false
-    });
+    const datasets = datos.map((d, i) => ({
+        label: 'Año ' + d.ano,
+        data: d.totales,
+        showLine: true,
+        spanGaps: true,
+        tension: 0.2,
+        borderWidth: 2,
+        borderColor: colores[i % colores.length],
+        backgroundColor: colores[i % colores.length],
+        pointBackgroundColor: beige,
+        pointBorderColor: colores[i % colores.length],
+        pointBorderWidth: 2,
+        pointRadius: 6,
+        pointHoverRadius: 8
+    }));
 
     new Chart(ctx, {
         type: 'line',
-        data: {
-            labels: meses,
-            datasets: datasets
-        },
+        data: { labels: meses, datasets: datasets },
         options: {
             responsive: true,
             maintainAspectRatio: false,
             scales: {
-                y: {
-                    beginAtZero: true,
-                    max: 100,
-                    ticks: { callback: v => v + '%' }
-                }
+                y: { beginAtZero: true, title: { display: true, text: 'Pacientes' } }
             },
-            plugins: {
-                legend: { position: 'bottom' }
-            }
+            plugins: { legend: { position: 'bottom' } }
         }
     });
 });
