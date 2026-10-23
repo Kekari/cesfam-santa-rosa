@@ -9,7 +9,7 @@ __pycache__/
 *$py.class
 
 # Archivos de entorno privados
-.env
+#.env
 
 # Archivos de medios subidos en pruebas
 media/rem_uploads/
