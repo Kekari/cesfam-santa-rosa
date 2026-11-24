@@ -329,6 +329,269 @@ def _section_b_additional_columns(row, age_row):
     return sorted(columns, key=lambda item: item['column']), excluded_age_columns
 
 
+def _a08_additional_columns(header_row, age_row, subheader_row, age_groups):
+    """Lee las columnas auxiliares a la derecha de los rangos en REM-A08."""
+    if not age_groups:
+        return []
+    last_age_column = max(column for group in age_groups for column in group['columns'])
+    width = max(len(header_row), len(age_row), len(subheader_row))
+    parent = ''
+    mid_parent = ''
+    columns = []
+    for column in range(last_age_column + 1, width):
+        top = header_row[column] if column < len(header_row) else None
+        sub = age_row[column] if column < len(age_row) else None
+        subsub = subheader_row[column] if column < len(subheader_row) else None
+        top = ' '.join(top.split()) if isinstance(top, str) and top.strip() else ''
+        sub = ' '.join(sub.split()) if isinstance(sub, str) and sub.strip() else ''
+        subsub = ' '.join(subsub.split()) if isinstance(subsub, str) and subsub.strip() else ''
+        if top:
+            parent = top
+            mid_parent = ''
+        if sub:
+            mid_parent = sub
+        if not top and not sub and not subsub:
+            continue
+        if subsub:
+            columns.append({
+                'key': f'a08_columna_{column}', 'grupo': parent or 'Otros datos',
+                'label': f'{mid_parent} | {subsub}' if mid_parent else subsub,
+                'column': column,
+            })
+        elif top and not sub:
+            columns.append({
+                'key': f'a08_columna_{column}', 'grupo': top,
+                'label': '', 'column': column,
+            })
+        elif parent and parent != sub:
+            columns.append({
+                'key': f'a08_columna_{column}', 'grupo': parent,
+                'label': sub, 'column': column,
+            })
+        else:
+            columns.append({
+                'key': f'a08_columna_{column}', 'grupo': sub or parent,
+                'label': '', 'column': column,
+            })
+    return columns
+
+
+def _a19b_tabular_section(rows, section_index, section_end):
+    """Construye REM-A19b con sus encabezados agrupados y sin rangos etarios."""
+    header_index = next((
+        index for index in range(section_index + 1, section_end - 1)
+        if rows[index]
+        and any(
+            isinstance(value, str) and 'TIPO DE ATENCION' in _normalized_text(value)
+            for value in rows[index]
+        )
+        and rows[index + 1]
+        and any(
+            isinstance(value, str) and _normalized_text(value) == 'TOTAL AMBOS SEXOS'
+            for value in rows[index + 1]
+        )
+    ), None)
+    if header_index is None:
+        return None
+
+    header_row = rows[header_index]
+    subheader_row = rows[header_index + 1]
+    last_column = max(
+        index
+        for index in range(max(len(header_row), len(subheader_row)))
+        if (
+            index < len(header_row) and isinstance(header_row[index], str)
+            and header_row[index].strip()
+        ) or (
+            index < len(subheader_row) and isinstance(subheader_row[index], str)
+            and subheader_row[index].strip()
+        )
+    )
+
+    columnas = []
+    grupo_actual = ''
+    for column in range(1, last_column + 1):
+        top = header_row[column] if column < len(header_row) else None
+        sub = subheader_row[column] if column < len(subheader_row) else None
+        if isinstance(top, str) and top.strip():
+            grupo_actual = ' '.join(top.split())
+        label = ' '.join(sub.split()) if isinstance(sub, str) and sub.strip() else ''
+        if not grupo_actual and not label:
+            continue
+        columnas.append({
+            'key': f'a19b_columna_{column}',
+            'grupo': grupo_actual or label,
+            'label': label,
+            'column': column,
+        })
+
+    filas = []
+    filas_adicionales = []
+    for row in rows[header_index + 2:section_end]:
+        if not row or not isinstance(row[0], str) or not row[0].strip():
+            continue
+        label = row[0].strip()
+        valores = [
+            _format_number(_number(row[column]))
+            if column < len(row) and _number(row[column]) is not None else '—'
+            for column in range(1, last_column + 1)
+        ]
+        filas.append({
+            'tipo_control': label,
+            'profesional': '',
+            'total': valores[0] if valores else '—',
+            'rango_etario': 'Sin desglose etario',
+        })
+        filas_adicionales.append({
+            'tipo_control': label,
+            'profesional': '',
+            'valores_columnas': valores,
+        })
+
+    return {
+        'titulo': 'Tipo de atención',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [
+            {key: value for key, value in column.items() if key != 'column'}
+            for column in columnas
+        ],
+        'filas_adicionales': filas_adicionales,
+        'es_rem_tabular': True,
+    }
+
+
+def _rem_tabular_por_seccion(rows, section_index, section_end):
+    """Lee cuadros REM heterogéneos como matrices con encabezados horizontales."""
+    first_data_index = next((
+        index for index in range(section_index + 1, section_end)
+        if rows[index]
+        and isinstance(rows[index][0], str)
+        and rows[index][0].strip()
+        and not rows[index][0].strip().startswith('*')
+        and (
+            any(_number(value) is not None for value in rows[index][1:])
+            or not any(
+                isinstance(value, str) and value.strip()
+                for value in rows[index][1:]
+            )
+        )
+    ), None)
+    if first_data_index is None:
+        return None
+
+    header_rows = rows[section_index + 1:first_data_index]
+    if not header_rows:
+        return None
+    last_column = max((
+        column
+        for row in header_rows
+        for column, value in enumerate(row)
+        if isinstance(value, str) and value.strip()
+    ), default=0)
+    if last_column == 0:
+        return None
+
+    first_value_column = min((
+        column
+        for row in rows[first_data_index:section_end]
+        for column, value in enumerate(row[1:], start=1)
+        if _number(value) is not None
+    ), default=1)
+    first_value_column = min(first_value_column, last_column)
+
+    columnas = []
+    grupo_actual = ''
+    niveles_propagados = []
+    for header_row in header_rows[1:]:
+        nivel_actual = ''
+        niveles_fila = {}
+        for column in range(first_value_column, last_column + 1):
+            value = header_row[column] if column < len(header_row) else None
+            if isinstance(value, str) and value.strip():
+                nivel_actual = ' '.join(value.split())
+            if nivel_actual:
+                niveles_fila[column] = nivel_actual
+        niveles_propagados.append(niveles_fila)
+
+    for column in range(first_value_column, last_column + 1):
+        top = header_rows[0][column] if column < len(header_rows[0]) else None
+        if isinstance(top, str) and top.strip():
+            grupo_actual = ' '.join(top.split())
+        niveles = [nivel[column] for nivel in niveles_propagados if column in nivel]
+        label = ' · '.join(dict.fromkeys(niveles))
+        if not grupo_actual and not label:
+            continue
+        columnas.append({
+            'key': f'a21_columna_{column}',
+            'grupo': grupo_actual or label,
+            'label': label,
+            'column': column,
+        })
+
+    filas = []
+    filas_adicionales = []
+    ultima_etiqueta = ''
+    for row in rows[first_data_index:section_end]:
+        if (
+            not row
+            or (isinstance(row[0], str) and row[0].strip().startswith('*'))
+            or (
+                not any(_number(value) is not None for value in row[1:])
+                and any(
+                    isinstance(value, str) and value.strip()
+                    for value in row[1:]
+                )
+            )
+        ):
+            continue
+        label_parts = [
+            ' '.join(value.split())
+            for value in row[:first_value_column]
+            if isinstance(value, str) and value.strip()
+        ]
+        label = ' — '.join(label_parts)
+        if label:
+            ultima_etiqueta = label
+        elif any(_number(value) is not None for value in row[1:]):
+            label = ultima_etiqueta
+        if not label:
+            continue
+        valores = []
+        for columna in columnas:
+            value = row[columna['column']] if columna['column'] < len(row) else None
+            number = _number(value)
+            valores.append(
+                _format_number(number) if number is not None
+                else (' '.join(value.split()) if isinstance(value, str) and value.strip() else '—')
+            )
+        filas.append({
+            'tipo_control': label,
+            'profesional': '',
+            'total': valores[0] if valores else '—',
+            'rango_etario': 'Sin desglose etario',
+        })
+        filas_adicionales.append({
+            'tipo_control': label,
+            'profesional': '',
+            'valores_columnas': valores,
+        })
+
+    if not filas:
+        return None
+    return {
+        'titulo': 'Resumen de la sección',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [
+            {key: value for key, value in columna.items() if key != 'column'}
+            for columna in columnas
+        ],
+        'filas_adicionales': filas_adicionales,
+        'es_rem_tabular': True,
+    }
+
+
 def _section_c_additional_columns(row, overall_sex_columns):
     columns = [
         {
@@ -948,6 +1211,16 @@ def parsear_hoja_rem(hoja, rango_etario=''):
             isinstance(value, str) and value.strip()
             for value in row[:total_column]
         )
+        if (
+            headers
+            and headers[-1]['age_row_index'] == row_index
+            and not any(
+                isinstance(value, str)
+                and any(marker in _normalized_text(value) for marker in HEADER_MARKERS)
+                for value in row[:total_column]
+            )
+        ):
+            continue
         age_groups, age_row_index = _age_groups(rows, row_index, total_column)
         if not has_descriptive_header and not age_groups:
             continue
@@ -976,6 +1249,11 @@ def parsear_hoja_rem(hoja, rango_etario=''):
             '',
         )
         normalized_section = _normalized_text(active_section_title)
+        sheet_code = re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or '')))
+        if sheet_code == 'A07' and normalized_section.startswith('SECCION A') and (
+            'CONSULTAS MEDICAS DE ESPECIALIDAD' in normalized_section
+        ):
+            continue
         is_section_g = normalized_section.startswith(
             'SECCION G. PROGRAMA DE CANCER DE CUELLO UTERINO: PAP TOMADOS E INFORMADOS'
         ) or normalized_section.startswith(
@@ -997,6 +1275,26 @@ def parsear_hoja_rem(hoja, rango_etario=''):
         )
         age_groups = header['age_groups']
         age_row_index = header['age_row_index']
+        if sheet_code in {'A08', 'A09'}:
+            age_groups = [
+                group for group in age_groups
+                if not any(
+                    marker in ' '.join(_normalized_text(group['label']).split())
+                    for marker in (
+                        'MENOR DE 18', 'MAYOR O IGUAL A 18',
+                        '12 ANOS (INCLUIDO', '60 ANOS (INCLUIDO',
+                    )
+                )
+            ]
+            age_groups = [
+                {**group, 'columns': range(group['columns'].start, group['columns'].start + 2)}
+                for group in age_groups
+            ]
+        if sheet_code == 'A11':
+            age_groups = [
+                {**group, 'columns': range(group['columns'].start, group['columns'].start + 2)}
+                for group in age_groups
+            ]
         is_section_a = _normalized_text(active_section_title).startswith(
             'SECCION A: CONTROLES DE SALUD SEXUAL Y REPRODUCTIVA'
         )
@@ -1090,6 +1388,27 @@ def parsear_hoja_rem(hoja, rango_etario=''):
                 )
             )
             additional_columns.sort(key=lambda item: item['column'])
+
+        if sheet_code == 'A06' and age_groups:
+            last_age_column = max(
+                column for group in age_groups for column in group['columns']
+            )
+            additional_columns = [
+                {
+                    'key': f'a06_columna_{column}',
+                    'label': ' '.join(value.split()),
+                    'column': column,
+                }
+                for column, value in enumerate(header_row)
+                if column > last_age_column and isinstance(value, str) and value.strip()
+            ]
+        if sheet_code in {'A08', 'A09', 'A11', 'A11A', 'A19A', 'A23'} and age_groups:
+            additional_columns = _a08_additional_columns(
+                header_row,
+                age_row,
+                rows[age_row_index + 1] if age_row_index is not None and age_row_index + 1 < len(rows) else (),
+                age_groups,
+            )
 
         end_index = headers[header_number + 1]['row_index'] if header_number + 1 < len(headers) else len(rows)
         next_section_index = next((index for index in section_rows if index > row_index), None)
@@ -1208,6 +1527,32 @@ def parsear_hoja_rem(hoja, rango_etario=''):
                             and _number(row[overall_sex_columns['femenino']]) is not None
                             else None
                         ),
+                        'procesados_total': (
+                            _format_number(_number(row[total_column]))
+                            if sheet_code == 'A11' and _number(row[total_column]) is not None
+                            else None
+                        ),
+                        'reactivos_total': (
+                            _format_number(_number(row[total_column + 1]))
+                            if sheet_code == 'A11'
+                            and total_column + 1 < len(row)
+                            and _number(row[total_column + 1]) is not None
+                            else None
+                        ),
+                        'procesados_rango': (
+                            _format_number(_number(row[group['columns'].start]))
+                            if sheet_code == 'A11'
+                            and group['columns'].start < len(row)
+                            and _number(row[group['columns'].start]) is not None
+                            else None
+                        ),
+                        'reactivos_rango': (
+                            _format_number(_number(row[group['columns'].start + 1]))
+                            if sheet_code == 'A11'
+                            and group['columns'].start + 1 < len(row)
+                            and _number(row[group['columns'].start + 1]) is not None
+                            else None
+                        ),
                     })
             else:
                 table_rows.append({
@@ -1268,12 +1613,280 @@ def parsear_hoja_rem(hoja, rango_etario=''):
                 'filas': table_rows,
                 'desglose_demografico': demographic_rows,
                 'columnas_adicionales': [
-                    {'key': column['key'], 'label': column['label']}
+                    {
+                        'key': column['key'],
+                        'label': column['label'],
+                        **({'grupo': column['grupo']} if column.get('grupo') else {}),
+                    }
                     for column in additional_columns
                 ],
                 'filas_adicionales': additional_rows,
                 'es_seccion_f': is_section_f,
             })
+
+    sheet_code = re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or '')))
+    if sheet_code in {'A21', 'A24', 'A25', 'A26', 'A27', 'A28', 'A29', 'A30'}:
+        for section_index in section_rows:
+            section_title = str(rows[section_index][0]).strip()
+            section_end = next(
+                (index for index in section_rows if index > section_index), len(rows)
+            )
+            table = _rem_tabular_por_seccion(rows, section_index, section_end)
+            section_lookup[section_title]['tablas'] = [table] if table else []
+
+    if sheet_code == 'A19B':
+        for section_index in section_rows:
+            section_title = str(rows[section_index][0]).strip()
+            normalized_section = _normalized_text(section_title)
+            if not normalized_section.startswith('SECCION A: ATENCION OFICINAS'):
+                continue
+            section_end = next(
+                (index for index in section_rows if index > section_index), len(rows)
+            )
+            table = _a19b_tabular_section(rows, section_index, section_end)
+            if table:
+                section_lookup[section_title]['tablas'] = [table]
+
+    if sheet_code == 'A11A':
+        for section_index in section_rows:
+            section_title = str(rows[section_index][0]).strip()
+            section_end = next(
+                (index for index in section_rows if index > section_index), len(rows)
+            )
+            header_index = next((
+                index for index in range(section_index, section_end)
+                if (total_col := _find_total_column(rows[index])) is not None
+                and not _age_groups(rows, index, total_col)[0]
+            ), None)
+            if header_index is None:
+                continue
+            header_row = rows[header_index]
+            total_col = _find_total_column(header_row)
+            descriptors = [{
+                'key': 'a11a_total', 'label': '', 'grupo': 'TOTAL', 'column': total_col,
+            }]
+            for column, value in enumerate(header_row):
+                if column <= total_col or not isinstance(value, str) or not value.strip():
+                    continue
+                label = ' '.join(value.split())
+                descriptors.append({
+                    'key': f'a11a_col_{column}', 'label': '',
+                    'grupo': label, 'column': column,
+                })
+            data_rows = []
+            additional_rows = []
+            for row in rows[header_index + 1:section_end]:
+                label = row[0] if row else None
+                label = str(label).strip() if isinstance(label, str) else ''
+                if not label or _normalized_text(label).startswith('TOTAL'):
+                    continue
+                values = []
+                for descriptor in descriptors:
+                    column = descriptor['column']
+                    number = _number(row[column]) if column < len(row) else None
+                    values.append(_format_number(number) if number is not None else '—')
+                data_rows.append({
+                    'tipo_control': label, 'profesional': '',
+                    'total': values[0], 'rango_etario': 'Sin desglose etario',
+                    'total_rango': '—', 'tiene_desglose_sexo_etario': False,
+                    'masculino_rango': None, 'femenino_rango': None,
+                    'masculino_total': None, 'femenino_total': None,
+                })
+                additional_rows.append({
+                    'tipo_control': label, 'profesional': '',
+                    'valores_columnas': values,
+                })
+            if data_rows:
+                section = section_lookup[section_title]
+                section['tablas'].append({
+                    'titulo': 'Resumen de la sección',
+                    'filas': data_rows,
+                    'columnas_adicionales': descriptors,
+                    'filas_adicionales': additional_rows,
+                    'es_rem_tabular': True,
+                })
+
+    if re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or ''))) == 'A09':
+        a09_specs = [
+            {
+                'section': 'SECCION D', 'header': 'ESPECIALIDAD',
+                'groups': [
+                    ('Interconsultas generadas según origen', 3, ['Total', 'APS', 'Especialidades', 'Hospitalizado', 'Urgencia']),
+                    ('Pertinencia según origen', 8, ['Total', 'APS', 'Especialidades', 'Hospitalizado', 'Urgencia']),
+                    ('Priorización destino', 13, ['Total']),
+                ],
+                'start': 2, 'label_cols': (0, 1),
+            },
+            {
+                'section': 'SECCION E', 'header': 'JORNADA',
+                'groups': [('Consultas', 3, ['Total', 'Hombres', 'Mujeres'])],
+                'start': 2, 'label_cols': (0, 1),
+            },
+            {
+                'section': 'SECCION K', 'header': 'ESPECIALIDADES',
+                'groups': [('Consultorías', 2, [
+                    'N° Consultorías', 'Casos revisados por el equipo', 'Casos atendidos',
+                ])],
+                'start': 1, 'label_cols': (0,),
+            },
+        ]
+        for spec in a09_specs:
+            section_index = next((
+                index for index in section_rows
+                if _normalized_text(rows[index][0]).startswith(spec['section'])
+            ), None)
+            if section_index is None:
+                continue
+            section_end = next((index for index in section_rows if index > section_index), len(rows))
+            header_index = next((
+                index for index in range(section_index + 1, section_end)
+                if any(
+                    isinstance(value, str) and spec['header'] in _normalized_text(value)
+                    for value in rows[index]
+                )
+            ), None)
+            if header_index is None:
+                continue
+            descriptors = [
+                {'key': f'a09_{column}', 'label': label, 'grupo': group, 'column': column}
+                for group, start_column, labels in spec['groups']
+                for offset, label in enumerate(labels)
+                for column in [start_column + offset]
+            ]
+            rows_a09 = []
+            extra_rows_a09 = []
+            last_parent = ''
+            for row in rows[header_index + spec['start']:section_end]:
+                label_values = [
+                    row[index] if index < len(row) else None
+                    for index in spec['label_cols']
+                ]
+                first = label_values[0] if label_values else None
+                second = label_values[1] if len(label_values) > 1 else None
+                first = str(first).strip() if isinstance(first, str) and first.strip() else ''
+                second = str(second).strip() if isinstance(second, str) and second.strip() else ''
+                if first:
+                    last_parent = first
+                label = ' / '.join(part for part in (last_parent if second else first, second) if part)
+                if not label or _normalized_text(label).startswith('TOTAL'):
+                    continue
+                values = []
+                for descriptor in descriptors:
+                    column = descriptor['column']
+                    number = _number(row[column]) if column < len(row) else None
+                    values.append(_format_number(number) if number is not None else '—')
+                rows_a09.append({
+                    'tipo_control': label, 'profesional': '',
+                    'total': values[0] if values else '0',
+                    'rango_etario': 'Sin desglose etario', 'total_rango': '—',
+                    'tiene_desglose_sexo_etario': False,
+                    'masculino_rango': None, 'femenino_rango': None,
+                    'masculino_total': None, 'femenino_total': None,
+                })
+                extra_rows_a09.append({
+                    'tipo_control': label, 'profesional': '',
+                    'valores_columnas': values,
+                })
+            section_title = str(rows[section_index][0]).strip()
+            section = section_lookup[section_title]
+            section['tablas'].append({
+                'titulo': spec['header'].title(),
+                'filas': rows_a09,
+                'columnas_adicionales': descriptors,
+                'filas_adicionales': extra_rows_a09,
+                'es_rem_tabular': True,
+            })
+
+    if re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or ''))) == 'A07':
+        section_index = next(
+            (index for index in section_rows
+             if _normalized_text(rows[index][0]).startswith('SECCION A')
+             and 'CONSULTAS MEDICAS DE ESPECIALIDAD' in _normalized_text(rows[index][0])),
+            None,
+        )
+        if section_index is not None:
+            section_end = next((index for index in section_rows if index > section_index), len(rows))
+            header_row_index = section_index + 1
+            range_row_index = header_row_index + 2
+            rangos_a07 = [
+                {'nombre': str(value).strip()}
+                for value in rows[range_row_index][2:20]
+                if value is not None
+            ]
+            columnas_a07 = [
+                {'key': 'hombres_total', 'label': 'Hombres', 'column': 21},
+                {'key': 'mujeres_total', 'label': 'Mujeres', 'column': 22},
+            ]
+            for label, start in (('Menores de 18 años', 23), ('De 18 y más años', 27)):
+                for offset, sublabel in enumerate((
+                    'Total', 'APS', 'CAE/CDT/CRS/Hospitalización', 'Urgencia'
+                )):
+                    col = start + offset
+                    columnas_a07.append({
+                        'key': f'a07_{col}',
+                        'label': f'{label} | {sublabel}',
+                        'column': col,
+                    })
+            columnas_a07.extend([
+                {'key': 'a07_31', 'label': 'Menores de 18 años', 'column': 31},
+                {'key': 'a07_32', 'label': 'De 18 y más años', 'column': 32},
+            ])
+            filas_a07 = []
+            filas_adicionales_a07 = []
+            tipos_a07 = []
+            total_a07 = Decimal('0')
+            for row_index in range(header_row_index + 3, section_end):
+                row = rows[row_index]
+                label = str(row[0]).strip() if row and row[0] is not None else ''
+                if not label:
+                    continue
+                if _normalized_text(label) == 'TOTAL':
+                    continue
+                if _number(row[1] if len(row) > 1 else None) is None:
+                    continue
+                total = _number(row[1]) or Decimal('0')
+                total_a07 += total
+                tipos_a07.append(label)
+                valores_adicionales = [
+                    _format_number(_number(row[col]) or Decimal('0'))
+                    for col in range(21, 33)
+                ]
+                filas_adicionales_a07.append({
+                    'tipo_control': label,
+                    'profesional': '',
+                    'valores_columnas': valores_adicionales,
+                })
+                for index, rango in enumerate(rangos_a07):
+                    valor_rango = _number(row[index + 2] if index + 2 < len(row) else None)
+                    filas_a07.append({
+                        'tipo_control': label,
+                        'profesional': '',
+                        'total': _format_number(total),
+                        'rango_etario': rango['nombre'],
+                        'total_rango': _format_number(valor_rango) if valor_rango is not None else '0',
+                        'tiene_desglose_sexo_etario': False,
+                        'masculino_rango': None,
+                        'femenino_rango': None,
+                        'masculino_total': _format_number(_number(row[21]) or Decimal('0')),
+                        'femenino_total': _format_number(_number(row[22]) or Decimal('0')),
+                    })
+            section_title = str(rows[section_index][0]).strip()
+            section = section_lookup[section_title]
+            section['tablas'] = []
+            section['tablas'].insert(0, {
+                'titulo': str(rows[header_row_index][0]).strip(),
+                'filas': filas_a07,
+                'desglose_demografico': [],
+                'columnas_adicionales': [
+                    {'key': item['key'], 'label': item['label']} for item in columnas_a07
+                ],
+                'filas_adicionales': filas_adicionales_a07,
+                'rangos_info': rangos_a07,
+                'es_rem_a07': True,
+            })
+            age_ranges.extend(item['nombre'] for item in rangos_a07)
+            tipos_control.extend(tipos_a07)
+            total_sum += total_a07
 
     section_d_index = next(
         (

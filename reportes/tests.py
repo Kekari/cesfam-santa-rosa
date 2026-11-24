@@ -13,6 +13,12 @@ from rem_loader.models import (
     MetaMensualProgresionREM,
 )
 from rem_loader.services import procesar_archivo_rem
+from rem_loader.analysis import parsear_hoja_rem
+from reportes.views import (
+    _completar_totales_sexo_a06, _matriz_rem_a06, _matriz_rem_a07,
+    _matriz_etaria_horizontal, _matriz_tabular_rem,
+    _matriz_rem_a11,
+)
 
 class SistemaCesfamTests(TestCase):
     def setUp(self):
@@ -85,6 +91,595 @@ class SistemaCesfamTests(TestCase):
 
             prohibida = self.client.get(reverse('dashboard'), {'ano': 2026, 'mes': 3, 'hoja': 'A01'})
             self.assertEqual(prohibida.status_code, 404)
+
+
+class TablaREMUniformeTests(TestCase):
+    def test_parsea_a19b_como_tabla_con_encabezados_agrupados(self):
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A19b'
+        hoja['A6'] = 'REM-A19b Participación social'
+        hoja['A8'] = 'SECCIÓN A: ATENCIÓN OFICINAS DE INFORMACIONES'
+        hoja['A9'] = 'TIPO DE ATENCION'
+        hoja['B9'] = 'N° DE ATENCIONES EN EL MES'
+        hoja['E9'] = 'Respuestas del Mes Dentro de Plazos Legales'
+        hoja['A10'] = 'TOTAL AMBOS SEXOS'
+        hoja['B10'] = 'Hombres'
+        hoja['C10'] = 'Mujeres'
+        hoja['D10'] = 'Reclamos generados en el mes'
+        hoja['E10'] = 'Reclamos generados el mes anterior'
+        hoja['A11'] = 'TOTAL DE RECLAMOS'
+        hoja['B11'] = 5
+        hoja['C11'] = 3
+        hoja['D11'] = 2
+        hoja['E11'] = 1
+        hoja['A12'] = 'Trato no amable'
+        hoja['B12'] = 4
+        hoja['C12'] = 2
+        hoja['D12'] = 2
+        hoja['E12'] = 1
+
+        detalle = parsear_hoja_rem(hoja)
+        tabla = detalle['secciones'][0]['tablas'][0]
+
+        self.assertTrue(tabla['es_rem_tabular'])
+        self.assertEqual([fila['tipo_control'] for fila in tabla['filas']], [
+            'TOTAL DE RECLAMOS', 'Trato no amable',
+        ])
+        self.assertEqual(
+            [columna['grupo'] for columna in tabla['columnas_adicionales']],
+            ['N° DE ATENCIONES EN EL MES'] * 3
+            + ['Respuestas del Mes Dentro de Plazos Legales'],
+        )
+        self.assertEqual(tabla['filas_adicionales'][1]['valores_columnas'], [
+            '4', '2', '2', '1',
+        ])
+
+    def test_a19a_conserva_columnas_complementarias_de_la_matriz_etaria(self):
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A19a'
+        hoja['A6'] = 'REM-A19a Promoción y prevención'
+        hoja['A8'] = 'SECCIÓN A.1: CONSEJERÍAS INDIVIDUALES'
+        hoja['A9'] = 'ÁREAS TEMÁTICAS'
+        hoja['B9'] = 'PROFESIONAL'
+        hoja['C9'] = 'TOTAL'
+        hoja['F9'] = 'RANGO ETARIO Y SEXO'
+        hoja['J9'] = 'Migrantes'
+        hoja['F10'] = '0 - 4 años'
+        hoja['H10'] = '5 - 9 años'
+        hoja['F11'] = 'Hombres'
+        hoja['G11'] = 'Mujeres'
+        hoja['H11'] = 'Hombres'
+        hoja['I11'] = 'Mujeres'
+        hoja['A12'] = 'Actividad física'
+        hoja['B12'] = 'Médico/a'
+        hoja['C12'] = 3
+        hoja['F12'] = 1
+        hoja['G12'] = 2
+        hoja['H12'] = 1
+        hoja['I12'] = 1
+        hoja['J12'] = 2
+
+        detalle = parsear_hoja_rem(hoja)
+        tabla = detalle['secciones'][0]['tablas'][0]
+
+        self.assertEqual([c['grupo'] for c in tabla['columnas_adicionales']], ['Migrantes'])
+        self.assertEqual(tabla['filas_adicionales'][0]['valores_columnas'], ['2'])
+
+    def test_adapta_a11_conservando_procesados_y_reactivos(self):
+        tabla = {
+            'filas': [{
+                'tipo_control': 'Gestantes primer trimestre', 'profesional': '',
+                'total': '8', 'procesados_total': '8', 'reactivos_total': '2',
+                'rango_etario': '20 - 24 años', 'total_rango': '5',
+                'procesados_rango': '5', 'reactivos_rango': '2',
+                'tiene_desglose_sexo_etario': False,
+            }],
+        }
+
+        matriz = _matriz_rem_a11(tabla)
+
+        self.assertEqual(matriz['totales'], ('8', '2'))
+        self.assertEqual(matriz['filas'][0]['valores_rangos'], [('5', '2')])
+        self.assertEqual(matriz['rangos_info'], [{'nombre': '20 - 24 años'}])
+
+    def test_adapta_a09_resumen_no_etario_a_encabezados_agrupados(self):
+        tabla = {
+            'columnas_adicionales': [
+                {'grupo': 'Interconsultas por origen', 'label': 'Total'},
+                {'grupo': 'Interconsultas por origen', 'label': 'APS'},
+                {'grupo': 'Pertinencia', 'label': 'Total'},
+            ],
+            'filas': [{'tipo_control': 'Endodoncia'}],
+            'filas_adicionales': [{
+                'tipo_control': 'Endodoncia', 'valores_columnas': ['30', '30', '28'],
+            }],
+        }
+
+        matriz = _matriz_tabular_rem(tabla)
+
+        self.assertEqual(matriz['grupos'], [
+            {'nombre': 'Interconsultas por origen', 'columnas': ['Total', 'APS']},
+            {'nombre': 'Pertinencia', 'columnas': ['Total']},
+        ])
+        self.assertEqual(matriz['filas'], [{
+            'actividad': 'Endodoncia', 'valores': ['30', '30', '28'],
+        }])
+
+    def test_adapta_a08_a_matriz_horizontal_segun_desglose_etario(self):
+        tabla = {'filas': [
+            {
+                'tipo_control': 'Atención Médica', 'profesional': '', 'total': '8',
+                'rango_etario': '0 - 4 años', 'total_rango': '3',
+                'tiene_desglose_sexo_etario': True,
+                'masculino_rango': '1', 'femenino_rango': '2',
+                'masculino_total': '4', 'femenino_total': '4',
+            },
+            {
+                'tipo_control': 'Atención Médica', 'profesional': '', 'total': '8',
+                'rango_etario': '5 - 9 años', 'total_rango': '5',
+                'tiene_desglose_sexo_etario': True,
+                'masculino_rango': '2', 'femenino_rango': '3',
+                'masculino_total': '4', 'femenino_total': '4',
+            },
+        ],
+            'columnas_adicionales': [
+                {'grupo': 'Beneficiarios', 'label': ''},
+                {'grupo': 'Procedencia', 'label': 'SAPU/SAR/SUR'},
+            ],
+            'filas_adicionales': [{
+                'tipo_control': 'Atención Médica', 'profesional': '',
+                'valores_columnas': ['8', '2'],
+            }],
+        }
+
+        matriz = _matriz_etaria_horizontal(tabla)
+
+        self.assertEqual(matriz['rangos_info'], [
+            {'nombre': '0 - 4 años', 'doble': True},
+            {'nombre': '5 - 9 años', 'doble': True},
+        ])
+        self.assertEqual(matriz['filas'][0]['valores_rangos'], [
+            ('1', '2'), ('2', '3'),
+        ])
+        self.assertEqual(matriz['filas'][0]['hombres'], '4')
+        self.assertEqual(matriz['filas'][0]['mujeres'], '4')
+        self.assertEqual(matriz['grupos_adicionales'], [
+            {'nombre': 'Beneficiarios', 'columnas': [''], 'indices': [0]},
+            {'nombre': 'Procedencia', 'columnas': ['SAPU/SAR/SUR'], 'indices': [1]},
+        ])
+        self.assertEqual(matriz['filas'][0]['valores_adicionales'], ['8', '2'])
+
+    def test_adapta_a07_a_matriz_horizontal_con_bloques_del_excel(self):
+        tabla = {
+            'filas': [{
+                'tipo_control': 'Pediatría',
+                'total': '12',
+                'rango_etario': '0 - 4 años',
+                'total_rango': '5',
+                'hombres_total': '7',
+                'mujeres_total': '5',
+                'valores_adicionales': ['4', '2', '2', '0', '1', '1', '3', '2', '1', '1', '2', '2'],
+            }, {
+                'tipo_control': 'Pediatría',
+                'total': '12',
+                'rango_etario': '5 - 9 años',
+                'total_rango': '7',
+                'hombres_total': '7',
+                'mujeres_total': '5',
+                'valores_adicionales': ['4', '2', '2', '0', '1', '1', '3', '2', '1', '1', '2', '2'],
+            }],
+            'rangos_info': [
+                {'nombre': '0 - 4 años'}, {'nombre': '5 - 9 años'},
+            ],
+            'columnas_adicionales': [
+                {'label': 'Hombres'}, {'label': 'Mujeres'},
+                {'label': 'Menores de 18 años | Total'},
+                {'label': 'Menores de 18 años | APS'},
+                {'label': 'Menores de 18 años | Hospital'},
+                {'label': 'Menores de 18 años | Urgencia'},
+                {'label': 'De 18 y más años | Total'},
+                {'label': 'De 18 y más años | APS'},
+                {'label': 'De 18 y más años | Hospital'},
+                {'label': 'De 18 y más años | Urgencia'},
+                {'label': 'Consultas resueltas por Médico General | Menor de 18'},
+                {'label': 'Consultas resueltas por Médico General | 18 y más'},
+            ],
+            'filas_adicionales': [{
+                'tipo_control': 'Pediatría', 'profesional': '',
+                'valores_columnas': ['7', '5', '4', '2', '2', '0', '1', '1', '3', '2', '1', '1', '2', '2'],
+            }],
+        }
+
+        matriz = _matriz_rem_a07(tabla)
+
+        self.assertEqual(matriz['grupos_adicionales'][0], {
+            'nombre': 'Beneficiarios', 'columnas': ['Hombres', 'Mujeres'],
+        })
+        self.assertEqual(len(matriz['grupos_adicionales'][1]['columnas']), 8)
+        self.assertEqual(len(matriz['grupos_adicionales'][2]['columnas']), 2)
+        self.assertEqual(matriz['filas'][0]['valores_rangos'], ['5', '7'])
+        self.assertEqual(matriz['filas'][0]['valores_adicionales'], [
+            '4', '2', '2', '0', '1', '1', '3', '2', '1', '1', '2', '2',
+        ])
+
+    def test_adapta_filas_a06_a_matriz_horizontal_por_profesional_y_rango(self):
+        tabla = {
+            'filas': [
+                {
+                    'tipo_control': 'Controles Salud Mental',
+                    'profesional': 'Médico/a',
+                    'total': '135',
+                    'rango_etario': '0 - 4 años',
+                    'total_rango': '2',
+                    'tiene_desglose_sexo_etario': True,
+                    'masculino_rango': '1',
+                    'femenino_rango': '1',
+                    'femenino_total': '109',
+                },
+                {
+                    'tipo_control': 'Controles Salud Mental',
+                    'profesional': 'Médico/a',
+                    'total': '135',
+                    'rango_etario': '5 - 9 años',
+                    'total_rango': '4',
+                    'tiene_desglose_sexo_etario': True,
+                    'masculino_rango': '3',
+                    'femenino_rango': '1',
+                    'femenino_total': '109',
+                },
+            ],
+            'columnas_adicionales': [
+                {'key': 'beneficiarios', 'label': 'Beneficiarios'},
+                {'key': 'migrantes', 'label': 'Migrantes'},
+            ],
+            'filas_adicionales': [
+                {
+                    'tipo_control': 'Controles Salud Mental',
+                    'profesional': 'Médico/a',
+                    'valores_columnas': ['135', '1'],
+                },
+                {
+                    'tipo_control': 'Controles Salud Mental',
+                    'profesional': 'Médico/a',
+                    'valores_columnas': ['135', '1'],
+                },
+            ],
+        }
+
+        _completar_totales_sexo_a06(tabla)
+        tabla['filas'] = [tabla['filas'][0]]
+        matriz = _matriz_rem_a06(tabla)
+
+        self.assertEqual(
+            matriz['rangos_info'],
+            [{'nombre': '0 - 4 años', 'doble': True}],
+        )
+        self.assertEqual(
+            matriz['filas'],
+            [{
+                'actividad': 'Controles Salud Mental',
+                'profesional': 'Médico/a',
+                'ambos': '135',
+                'hombres': '4',
+                'mujeres': '2',
+                'valores_rangos': [('1', '1')],
+                'valores_adicionales': ['135', '1'],
+            }],
+        )
+        self.assertEqual(matriz['columnas_adicionales'], ['Beneficiarios', 'Migrantes'])
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a07_muestra_especialidades_y_bloques_propios_de_la_hoja(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a07', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a07.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026,
+            mes=6,
+            serie='REM Serie A',
+        )
+        seccion = 'SECCIÓN A : CONSULTAS MÉDICAS DE ESPECIALIDAD'
+        listar_hojas_mock.return_value = [{'codigo': 'A07', 'titulo': 'REM-07 Atención de Especialidades'}]
+        analizar_archivo_mock.return_value = {
+            'titulo': 'REM-07 Atención de Especialidades',
+            'rangos_etarios': ['0 - 4 años'],
+            'secciones': [{
+                'titulo': seccion,
+                'tablas': [{
+                    'titulo': 'ESPECIALIDADES Y SUB-ESPECIALIDADES',
+                    'es_rem_a07': True,
+                    'rangos_info': [{'nombre': '0 - 4 años'}],
+                    'columnas_adicionales': [
+                        {'label': label} for label in [
+                            'Hombres', 'Mujeres', 'Menores | Total', 'Menores | APS',
+                            'Menores | Hospital', 'Menores | Urgencia', 'Adultos | Total',
+                            'Adultos | APS', 'Adultos | Hospital', 'Adultos | Urgencia',
+                            'Menores de 18 años', 'De 18 y más años',
+                        ]
+                    ],
+                    'filas': [{
+                        'tipo_control': 'Pediatría', 'profesional': '', 'total': '12',
+                        'rango_etario': '0 - 4 años', 'total_rango': '5',
+                    }],
+                    'filas_adicionales': [{
+                        'tipo_control': 'Pediatría', 'profesional': '',
+                        'valores_columnas': ['7', '5', '4', '2', '2', '0', '1', '0', '1', '0', '3', '2'],
+                    }],
+                }],
+            }],
+        }
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A07', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Especialidad y subespecialidad')
+        self.assertContains(response, 'Consultas nuevas según origen')
+        self.assertContains(response, 'Consultas resueltas por Médico General')
+        self.assertContains(response, 'Pediatría')
+        self.assertContains(response, '>12</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_rangos_y_columnas_complementarias(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026,
+            mes=6,
+            serie='REM Serie A',
+        )
+        seccion = 'SECCIÓN A.1: ATENCIONES DE URGENCIA'
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08 Atención de Urgencia'}]
+        analizar_archivo_mock.return_value = {
+            'titulo': 'REM-A08 Atención de Urgencia',
+            'rangos_etarios': ['0 - 4 años'],
+            'secciones': [{
+                'titulo': seccion,
+                'tablas': [{
+                    'titulo': 'TIPO DE ATENCIÓN',
+                    'filas': [{
+                        'tipo_control': 'Atención Médica', 'profesional': '', 'total': '8',
+                        'rango_etario': '0 - 4 años', 'total_rango': '3',
+                        'tiene_desglose_sexo_etario': True,
+                        'masculino_rango': '1', 'femenino_rango': '2',
+                        'masculino_total': '4', 'femenino_total': '4',
+                    }],
+                    'columnas_adicionales': [
+                        {'key': 'beneficiarios', 'grupo': 'Beneficiarios', 'label': ''},
+                        {'key': 'sapu', 'grupo': 'Procedencia', 'label': 'SAPU/SAR/SUR'},
+                    ],
+                    'filas_adicionales': [{
+                        'tipo_control': 'Atención Médica', 'profesional': '',
+                        'valores_columnas': ['8', '2'],
+                    }],
+                }],
+            }],
+        }
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '0 - 4 años')
+        self.assertContains(response, 'Beneficiarios')
+        self.assertContains(response, 'Procedencia')
+        self.assertContains(response, 'SAPU/SAR/SUR')
+        self.assertContains(response, 'Atención Médica')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a09_muestra_encabezados_agrupados_sin_rangos(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a09', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a09.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026,
+            mes=6,
+            serie='REM Serie A',
+        )
+        seccion = 'SECCIÓN D: INTERCONSULTAS'
+        listar_hojas_mock.return_value = [{'codigo': 'A09', 'titulo': 'REM-A09 Salud Bucal'}]
+        analizar_archivo_mock.return_value = {
+            'titulo': 'REM-A09 Salud Bucal',
+            'rangos_etarios': ['Sin desglose etario'],
+            'secciones': [{
+                'titulo': seccion,
+                'tablas': [{
+                    'titulo': 'Especialidad',
+                    'es_rem_a09_tabular': True,
+                    'filas': [{'tipo_control': 'Endodoncia', 'profesional': ''}],
+                    'columnas_adicionales': [
+                        {'grupo': 'Interconsultas generadas según origen', 'label': 'Total'},
+                        {'grupo': 'Interconsultas generadas según origen', 'label': 'APS'},
+                    ],
+                    'filas_adicionales': [{
+                        'tipo_control': 'Endodoncia', 'profesional': '',
+                        'valores_columnas': ['30', '30'],
+                    }],
+                }],
+            }],
+        }
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A09', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Interconsultas generadas según origen')
+        self.assertContains(response, '>Total</th>')
+        self.assertContains(response, '>APS</th>')
+        self.assertContains(response, 'Endodoncia')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a11_muestra_procesados_y_reactivos_por_rango(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a11', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a11.xlsm', nombre_original='6 - Serie A junio.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        seccion = 'SECCIÓN A.1: EXAMEN VDRL'
+        listar_hojas_mock.return_value = [{'codigo': 'A11', 'titulo': 'REM-A11 Exámenes'}]
+        analizar_archivo_mock.return_value = {
+            'titulo': 'REM-A11 Exámenes', 'rangos_etarios': ['20 - 24 años'],
+            'secciones': [{
+                'titulo': seccion,
+                'tablas': [{
+                    'titulo': 'GRUPO DE PESQUISA',
+                    'filas': [{
+                        'tipo_control': 'Gestantes primer trimestre', 'profesional': '',
+                        'total': '8', 'procesados_total': '8', 'reactivos_total': '2',
+                        'rango_etario': '20 - 24 años', 'total_rango': '5',
+                        'procesados_rango': '5', 'reactivos_rango': '2',
+                    }],
+                }],
+            }],
+        }
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A11', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '>Procesados</th>')
+        self.assertContains(response, '>Reactivos</th>')
+        self.assertContains(response, 'Gestantes primer trimestre')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a11a_muestra_resumen_de_seccion_no_etaria(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a11a', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a11a.xlsm', nombre_original='6 - Serie A junio.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        seccion = 'SECCIÓN B: NIÑOS Y NIÑAS EXPUESTOS'
+        listar_hojas_mock.return_value = [{'codigo': 'A11a', 'titulo': 'REM-A11a Transmisión Vertical'}]
+        analizar_archivo_mock.return_value = {
+            'titulo': 'REM-A11a Transmisión Vertical', 'rangos_etarios': ['Sin desglose etario'],
+            'secciones': [{
+                'titulo': seccion,
+                'tablas': [{
+                    'titulo': 'Resumen de la sección', 'es_rem_tabular': True,
+                    'filas': [{'tipo_control': 'Recién nacidos expuestos', 'profesional': ''}],
+                    'columnas_adicionales': [
+                        {'grupo': 'TOTAL', 'label': ''},
+                        {'grupo': 'Pueblos Originarios', 'label': ''},
+                        {'grupo': 'Migrantes', 'label': ''},
+                    ],
+                    'filas_adicionales': [{
+                        'tipo_control': 'Recién nacidos expuestos', 'profesional': '',
+                        'valores_columnas': ['2', '1', '0'],
+                    }],
+                }],
+            }],
+        }
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A11a', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Pueblos Originarios')
+        self.assertContains(response, 'Migrantes')
+        self.assertContains(response, 'Recién nacidos expuestos')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a06_muestra_matriz_horizontal_con_datos_de_seccion(
+        self,
+        analizar_archivo_mock,
+        listar_hojas_mock,
+        _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a06', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a06.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026,
+            mes=6,
+            serie='REM Serie A',
+        )
+        seccion = 'SECCIÓN A.1: CONTROLES DE ATENCIÓN PRIMARIA / ESPECIALIDADES'
+        listar_hojas_mock.return_value = [{'codigo': 'A06', 'titulo': 'REM-06 Salud Mental'}]
+        analizar_archivo_mock.return_value = {
+            'titulo': 'REM-06 Salud Mental',
+            'rangos_etarios': ['0 - 4 años'],
+            'secciones': [{
+                'titulo': seccion,
+                'tablas': [{
+                    'titulo': 'ACTIVIDAD',
+                    'filas': [{
+                        'tipo_control': 'Controles Salud Mental',
+                        'profesional': 'Médico/a',
+                        'total': '135',
+                        'rango_etario': '0 - 4 años',
+                        'total_rango': '2',
+                        'tiene_desglose_sexo_etario': True,
+                        'masculino_rango': '1',
+                        'femenino_rango': '1',
+                        'masculino_total': '0',
+                        'femenino_total': '0',
+                    }],
+                }],
+            }],
+        }
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id,
+            'hoja': 'A06',
+            'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'colspan="3" style="text-align: center;">TOTAL</th>')
+        self.assertContains(response, '<th rowspan="2">Actividad</th>')
+        self.assertContains(response, '<th rowspan="2">Profesional</th>')
+        self.assertContains(response, '<th colspan="2" style="text-align: center;">0 - 4 años</th>')
+        self.assertContains(response, '>Hombres</th>')
+        self.assertContains(response, '>Mujeres</th>')
+        self.assertContains(response, 'Controles Salud Mental')
+        self.assertContains(response, 'Médico/a')
+        self.assertContains(response, '0 - 4 años')
 
 class DashboardProgresionREMTests(TestCase):
     def setUp(self):
