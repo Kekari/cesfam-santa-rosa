@@ -571,6 +571,115 @@ class REMWorkbookAnalysisTests(TestCase):
         self.assertEqual(detalle['secciones'][0]['tablas'][0]['filas'][0]['total_rango'], '5')
         workbook.close()
 
+    def test_a05_section_k_keeps_each_age_range_in_its_excel_column(self):
+        workbook = Workbook()
+        hoja = workbook.active
+        hoja.title = 'A05'
+        hoja['A6'] = 'REM-A05'
+        hoja['A151'] = 'SECCIÓN K: INGRESOS AL PROGRAMA DEL ADULTO MAYOR SEGÚN CONDICIÓN'
+        hoja['A152'] = 'CONDICIÓN'
+        hoja['C152'] = 'TOTAL'
+        hoja['F152'] = '65 - 69 años'
+        hoja['H152'] = '70 - 74 años'
+        hoja['J152'] = '75 - 79 años'
+        hoja['L152'] = '80 y más años'
+        hoja['A153'] = 'EMPAM'
+        hoja['B154'] = 'Autovalente sin Riesgo'
+        for column, value in (
+            ('C', 7), ('D', 3), ('E', 4),
+            ('F', 2), ('G', 3), ('H', 1), ('I', 1),
+            ('J', 0), ('K', 0), ('L', 0), ('M', 0),
+            ('N', 1), ('O', 0),
+        ):
+            hoja[f'{column}154'] = value
+
+        detalle = parsear_hoja_rem(hoja)
+        tabla = next(
+            tabla
+            for seccion in detalle['secciones']
+            for tabla in seccion['tablas']
+            if tabla.get('es_seccion_k05')
+        )
+        fila = tabla['filas'][0]
+        self.assertEqual(
+            [(rango['hombres'], rango['mujeres']) for rango in fila['rangos']],
+            [('2', '3'), ('1', '1'), ('0', '0'), ('0', '0')],
+        )
+        self.assertEqual(fila['pueblos_originarios'], '1')
+        self.assertEqual(fila['migrantes'], '0')
+        workbook.close()
+
+    def test_a02_sections_c_and_d_show_their_own_sex_totals(self):
+        self.user.perfil.rol = 'DIRECTORA'
+        self.user.perfil.save()
+        workbook = Workbook()
+        hoja = workbook.active
+        hoja.title = 'A02'
+        hoja['A6'] = 'REM-A02'
+        sections = (
+            ('A', 'EMP REALIZADO POR PROFESIONAL', [('TOTAL', 100, 40, 60), ('Médico', 100, 40, 60)]),
+            ('B', 'ESTADO NUTRICIONAL', [('TOTAL', 100, 40, 60), ('Normal', 20, 8, 12)]),
+            ('C', 'ESTADO DE SALUD', [('Tabaquismo', 999, 13, 40), ('Presión arterial', 35, 17, 18)]),
+            ('D', 'EXÁMENES DE LABORATORIO', [('Glicemia', 84, 32, 52), ('Colesterol', 89, 22, 67)]),
+        )
+        row = 8
+        for code, title, values in sections:
+            hoja.cell(row, 1, f'SECCIÓN {code}: {title}')
+            hoja.cell(row + 1, 1, 'ESTADO')
+            hoja.cell(row + 1, 2, 'TOTAL')
+            hoja.cell(row + 1, 5, '15 - 19 años')
+            hoja.cell(row + 1, 7, '20 - 24 años')
+            for column, label in enumerate(
+                ('Ambos Sexos', 'Hombres', 'Mujeres', 'Hombres', 'Mujeres', 'Hombres', 'Mujeres'),
+                start=2,
+            ):
+                hoja.cell(row + 2, column, label)
+            for offset, (label, total, hombres, mujeres) in enumerate(values, start=3):
+                for column, value in enumerate(
+                    (label, total, hombres, mujeres, 0, 0, hombres, mujeres),
+                    start=1,
+                ):
+                    hoja.cell(row + offset, column, value)
+            row += 3 + len(values)
+        content = BytesIO()
+        workbook.save(content)
+        workbook.close()
+        archive = ArchivoREM.objects.create(
+            archivo=SimpleUploadedFile('a02.xlsx', content.getvalue()),
+            nombre_original='a02.xlsx', ano=2026, mes=1, serie='REM Serie A',
+            subido_por=self.user,
+        )
+        self.archives.append(archive)
+
+        for params in (
+            {},
+            {'seccion': 'SECCIÓN C: ESTADO DE SALUD', 'tipo_control': 'Tabaquismo'},
+            {'seccion': 'SECCIÓN D: EXÁMENES DE LABORATORIO', 'tipo_control': 'Glicemia'},
+        ):
+            with self.subTest(params=params):
+                response = self.client.get(reverse('rem_analisis'), {
+                    'archivo': archive.id, 'hoja': 'A02', **params,
+                })
+                self.assertEqual(response.status_code, 200)
+                sections_by_code = {
+                    section['titulo'][8]: section
+                    for section in response.context['detalle']['secciones']
+                }
+                expected_codes = {params['seccion'][8]} if params else {'A', 'B', 'C', 'D'}
+                self.assertEqual(set(sections_by_code), expected_codes)
+                for code, expected in {
+                    'A': {'ambos': '100', 'hombres': '40', 'mujeres': '60'},
+                    'B': {'ambos': '100', 'hombres': '40', 'mujeres': '60'},
+                    'C': {'ambos': '88', 'hombres': '30', 'mujeres': '58'},
+                    'D': {'ambos': '173', 'hombres': '54', 'mujeres': '119'},
+                }.items():
+                    if code in sections_by_code:
+                        self.assertEqual(
+                            sections_by_code[code]['tablas'][0]['matriz_a02']['universo'],
+                            expected,
+                        )
+                        self.assertContains(response, f'>{expected["ambos"]}</td>')
+
     def test_extracts_values_from_a_sheet_without_standard_table_headers(self):
         workbook = Workbook()
         hoja = workbook.active
@@ -1590,6 +1699,81 @@ class REMWorkbookAnalysisTests(TestCase):
         self.assertEqual(
             tabla['filas_adicionales'][0]['valores_columnas'],
             ['—', '—', '—', '—'],
+        )
+        workbook.close()
+
+    def test_rem_a04_unique_columns_are_available_for_the_summary_table(self):
+        workbook = Workbook()
+        hoja = workbook.active
+        hoja.title = 'A04'
+        hoja['A6'] = 'REM-A04'
+        hoja['A8'] = 'SECCIÓN A: Consultas Médicas'
+        hoja['A9'] = 'Tipo de control'
+        hoja['B9'] = 'Profesional'
+        hoja['C9'] = 'TOTAL'
+        hoja['D9'] = 'RANGO ETARIO'
+        hoja['D10'] = '0 - 4 años'
+        hoja['E10'] = '5 - 9 años'
+        hoja['D11'] = 'Hombres'
+        hoja['E11'] = 'Mujeres'
+        hoja['G9'] = 'Por Campaña de Invierno'
+        hoja['H9'] = 'SENAME'
+        hoja['I9'] = 'Servicio Nacional Protección Especializada a la Niñez y Adolescencia'
+        hoja['J9'] = 'Pueblos Originarios'
+        hoja['K9'] = 'Migrantes'
+        hoja['A12'] = 'Consulta médica'
+        hoja['B12'] = 'Médico/a'
+        hoja['C12'] = 10
+        hoja['D12'] = 4
+        hoja['E12'] = 6
+        hoja['G12'] = 3
+        hoja['H12'] = 2
+        hoja['I12'] = 1
+        hoja['J12'] = 5
+        hoja['K12'] = 4
+        hoja['A13'] = 'TOTAL'
+        hoja['C13'] = 1766
+        hoja['D13'] = 655
+        hoja['E13'] = 1111
+        hoja['G13'] = 30
+        hoja['H13'] = 20
+        hoja['I13'] = 10
+        hoja['J13'] = 50
+        hoja['K13'] = 40
+
+        detalle = parsear_hoja_rem(hoja)
+
+        tabla = detalle['secciones'][0]['tablas'][0]
+        self.assertEqual(
+            [columna['label'] for columna in tabla['columnas_adicionales']],
+            [
+                'Campaña de Invierno',
+                'SENAME',
+                'Servicio Nacional Protección Especializada',
+                'Pueblos originarios',
+                'Migrantes',
+            ],
+        )
+        self.assertEqual(
+            tabla['filas_adicionales'][0]['valores_columnas'],
+            ['3', '2', '1', '5', '4'],
+        )
+        from reportes.views import _universo_a04
+
+        universo = _universo_a04(tabla, detalle['secciones'][0]['titulo'])
+        self.assertEqual(
+            (universo['ambos'], universo['hombres'], universo['mujeres']),
+            ('1766', '655', '1111'),
+        )
+        self.assertEqual(
+            (
+                universo['campana_invierno'],
+                universo['mejor_ninez'],
+                universo['sename'],
+                universo['migrantes'],
+                universo['pueblos_originarios'],
+            ),
+            ('30', '10', '20', '40', '50'),
         )
         workbook.close()
 

@@ -56,6 +56,11 @@ def _number(value):
     return None
 
 
+def _zero_or_format(value):
+    number = _number(value)
+    return _format_number(number) if number is not None else '0'
+
+
 def es_hoja_rem(nombre_hoja):
     return bool(REM_SHEET_NAME.fullmatch(nombre_hoja.strip()))
 
@@ -178,8 +183,8 @@ def _sex_label(value):
     return None
 
 
-def _sex_columns(rows, age_groups, age_row_index):
-    if not age_groups or age_row_index is None:
+def _sex_columns(rows, age_groups, age_row_index, header_index=None):
+    if not age_groups and header_index is None:
         return [], {}
 
     age_column_indexes = {
@@ -202,7 +207,13 @@ def _sex_columns(rows, age_groups, age_row_index):
         per_age_columns.append(columns if len(columns) == 2 else {})
 
     overall_columns = {}
-    for row_index in range(age_row_index, min(age_row_index + 3, len(rows))):
+    search_start = age_row_index if age_row_index is not None else header_index
+    search_end = (
+        min(search_start + 3, len(rows))
+        if search_start is not None
+        else 0
+    )
+    for row_index in range(search_start or 0, search_end):
         row = rows[row_index]
         for column, value in enumerate(row):
             if column in age_column_indexes:
@@ -335,6 +346,46 @@ def _section_c_additional_columns(row, overall_sex_columns):
         ('pueblos_originarios', 'Pueblos originarios', ('PUEBLO ORIGINARIO', 'PUEBLOS ORIGINARIOS')),
         ('migrantes', 'Migrantes', ('MIGRANTE', 'MIGRANTES')),
         ('extension_horaria_praps', 'Extensión Horaria (PRAPS)', ('EXTENSION HORARIA (PRAPS)', 'EXTENSION HORARIA')),
+    ):
+        column_index = next(
+            (
+                index for index, value in enumerate(row)
+                if isinstance(value, str)
+                and any(marker in _normalized_text(value) for marker in markers)
+            ),
+            None,
+        )
+        if column_index is not None:
+            columns.append({'key': key, 'label': label, 'column': column_index})
+    return sorted(columns, key=lambda item: item['column'])
+
+
+def _section_a04_additional_columns(row):
+    """Columnas únicas y complementarias presentes en las distintas secciones de REM-A04."""
+    columns = []
+    for key, label, markers in (
+        ('campana_invierno', 'Campaña de Invierno', ('CAMPANA DE INVIERNO', 'POR CAMPANA DE INVIERNO')),
+        ('mejor_ninez', 'Servicio Nacional Protección Especializada', (
+            'SERVICIO NACIONAL PROTECCION ESPECIALIZADA',
+            'MEJOR NINEZ',
+        )),
+        ('sename', 'SENAME', ('SENAME/', 'NINEZ SENAME', 'SENAME')),
+        ('migrantes', 'Migrantes', ('MIGRANTE', 'MIGRANTES')),
+        ('pueblos_originarios', 'Pueblos originarios', ('PUEBLO ORIGINARIO', 'PUEBLOS ORIGINARIOS')),
+        ('identidad_trans_masculino', 'Transmasculino', (
+            'TRANSMASCULINO',
+            'TRANS MASCULINO',
+        )),
+        ('identidad_no_binario', 'No binarie', (
+            'NO BINARIO',
+            'NO BINARIE',
+        )),
+        ('personas_discapacidad', 'Personas con discapacidad', (
+            'PERSONAS CON DISCAPACIDAD',
+        )),
+        ('espacios_amigables', 'Espacios Amigables/Adolescentes', (
+            'ESPACIOS AMIGABLES',
+        )),
     ):
         column_index = next(
             (
@@ -972,6 +1023,11 @@ def parsear_hoja_rem(hoja, rango_etario=''):
             rows,
             age_groups,
             age_row_index,
+            row_index,
+        )
+        is_rem_a04 = (
+            'REM-A04' in _normalized_text(str(title or ''))
+            or re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or ''))) == 'A04'
         )
         if age_row_index is not None:
             age_ranges.extend(group['label'] for group in age_groups)
@@ -979,7 +1035,9 @@ def parsear_hoja_rem(hoja, rango_etario=''):
         additional_columns = (
             _section_a_additional_columns(header_row) if is_section_a else []
         )
-        if is_section_a:
+        if is_rem_a04:
+            additional_columns = _section_a04_additional_columns(header_row)
+        if is_section_a and not is_rem_a04:
             additional_columns.extend(
                 {
                     'key': f'{sex}_total',
@@ -1132,16 +1190,20 @@ def parsear_hoja_rem(hoja, rango_etario=''):
                         'femenino_rango': _format_number(female_range) if female_range is not None else None,
                         'masculino_total': (
                             _format_number(_number(row[overall_sex_columns['masculino']]))
-                            if not is_section_a and not is_section_b and not is_section_c
-                            and 'masculino' in overall_sex_columns
+                            if (
+                                (is_rem_a04 or (not is_section_a and not is_section_b and not is_section_c))
+                                and 'masculino' in overall_sex_columns
+                            )
                             and overall_sex_columns['masculino'] < len(row)
                             and _number(row[overall_sex_columns['masculino']]) is not None
                             else None
                         ),
                         'femenino_total': (
                             _format_number(_number(row[overall_sex_columns['femenino']]))
-                            if not is_section_a and not is_section_b and not is_section_c
-                            and 'femenino' in overall_sex_columns
+                            if (
+                                (is_rem_a04 or (not is_section_a and not is_section_b and not is_section_c))
+                                and 'femenino' in overall_sex_columns
+                            )
                             and overall_sex_columns['femenino'] < len(row)
                             and _number(row[overall_sex_columns['femenino']]) is not None
                             else None
@@ -1157,8 +1219,22 @@ def parsear_hoja_rem(hoja, rango_etario=''):
                     'tiene_desglose_sexo_etario': False,
                     'masculino_rango': None,
                     'femenino_rango': None,
-                    'masculino_total': None,
-                    'femenino_total': None,
+                    'masculino_total': (
+                        _format_number(_number(row[overall_sex_columns['masculino']]))
+                        if is_rem_a04
+                        and 'masculino' in overall_sex_columns
+                        and overall_sex_columns['masculino'] < len(row)
+                        and _number(row[overall_sex_columns['masculino']]) is not None
+                        else None
+                    ),
+                    'femenino_total': (
+                        _format_number(_number(row[overall_sex_columns['femenino']]))
+                        if is_rem_a04
+                        and 'femenino' in overall_sex_columns
+                        and overall_sex_columns['femenino'] < len(row)
+                        and _number(row[overall_sex_columns['femenino']]) is not None
+                        else None
+                    ),
                 })
 
             total_rows_count += 1
@@ -1366,6 +1442,60 @@ def parsear_hoja_rem(hoja, rango_etario=''):
             })
 
     age_ranges = list(dict.fromkeys(age_ranges))
+    is_rem_a04 = (
+        'REM-A04' in _normalized_text(str(title or ''))
+        or re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or ''))) == 'A04'
+    )
+    if is_rem_a04:
+        for prefijo in (
+            'SECCION B:',
+            'SECCION C:',
+            'SECCION D:',
+            'SECCION E:',
+            'SECCION F:',
+            'SECCION G:',
+            'SECCION H.1',
+            'SECCION H.2',
+            'SECCION I.1 ',
+            'SECCION I.2',
+            'SECCION J:',
+        ):
+            _reemplazar_tabla_a04_b_e(sections, rows, prefijo)
+        _reemplazar_tabla_a04_j(sections, rows)
+        _reemplazar_tabla_a04_k(sections, rows)
+        _reemplazar_tabla_a04_l(sections, rows)
+        _reemplazar_tabla_a04_m(sections, rows)
+        _reemplazar_tabla_a04_n(sections, rows)
+        _reemplazar_tabla_a04_o(sections, rows)
+        _reemplazar_tabla_a04_p(sections, rows)
+        _reemplazar_tabla_a04_q(sections, rows)
+        _reemplazar_tabla_a04_r(sections, rows)
+        _reemplazar_tabla_a04_s(sections, rows)
+        _reemplazar_tabla_a04_t(sections, rows)
+        _reemplazar_tabla_a04_u(sections, rows)
+    is_rem_a05 = (
+        'REM-A05' in _normalized_text(str(title or ''))
+        or re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or ''))) == 'A05'
+    )
+    if is_rem_a05:
+        _reemplazar_tabla_a05_a(sections, rows)
+        _reemplazar_tabla_a05_b(sections, rows)
+        _reemplazar_tabla_a05_c(sections, rows)
+        _reemplazar_tabla_a05_c1(sections, rows)
+        _reemplazar_tabla_a05_c2(sections, rows)
+        _reemplazar_tabla_a05_d_e(sections, rows)
+        _reemplazar_tabla_a05_f(sections, rows)
+        _reemplazar_tabla_a05_f1(sections, rows)
+        _reemplazar_tabla_a05_g(sections, rows)
+        _reemplazar_tabla_a05_h(sections, rows)
+        _reemplazar_tabla_a05_i(sections, rows)
+        _reemplazar_tabla_a05_j(sections, rows)
+        _reemplazar_tabla_a05_k(sections, rows)
+        _reemplazar_tabla_a05_l(sections, rows)
+        _reemplazar_tabla_a05_m(sections, rows)
+        _reemplazar_tabla_a05_n(sections, rows)
+        _reemplazar_tabla_a05_o(sections, rows)
+        _reemplazar_tabla_a05_p(sections, rows)
     if 'REM-A03' in _normalized_text(str(title or '')):
         for prefijo in (
             'SECCION A.1', 'SECCION A.2', 'SECCION A.3',
@@ -1512,6 +1642,2880 @@ def _tabla_columnas_fijas(sections, rows, prefijo, filas_encabezado, columnas, c
         }
         tabla['filas'] = filas
         seccion['tablas'] = [tabla]
+        return
+
+    if codigo == 'J':
+        profesionales = [
+            ('Médico/a', 3),
+            ('Odontólogo', 4),
+            ('Enfermera/o', 5),
+            ('Matrona/ón', 6),
+            ('Nutricionista', 7),
+            ('Técnico en Enfermería', 8),
+            ('Trabajador Social', 9),
+            ('Psicólogo', 10),
+            ('Químico Farmacéutico', 11),
+            ('Otros', 12),
+        ]
+        filas = []
+        for row in rows[inicio + 1:fin]:
+            tipo = _texto_celda(row, 0)
+            if not tipo:
+                continue
+            tipo_normalizado = _normalized_text(tipo)
+            if tipo_normalizado not in {'TERRESTRE', 'AEREA', 'MARITIMA'}:
+                continue
+            n_rondas = _zero_or_format(row[1]) if 1 < len(row) else '0'
+            compras = _zero_or_format(row[12]) if 12 < len(row) else '0'
+            for label, column in profesionales:
+                filas.append({
+                    'tipo_control': tipo.title(),
+                    'ronda': tipo.title(),
+                    'profesional': '',
+                    'profesional': label,
+                    'rango_etario': 'Sin desglose etario',
+                    'total': '0',
+                    'total_rango': '0',
+                    'n_rondas': n_rondas,
+                    'participantes': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'compra_servicio': compras,
+                    'sin_sexo': True,
+                })
+        tabla = {
+            'titulo': 'Rondas por tipo y profesional',
+            'filas': filas,
+            'desglose_demografico': [],
+            'columnas_adicionales': [],
+            'filas_adicionales': [],
+            'es_seccion_j': True,
+        }
+        seccion['tablas'] = [tabla]
+
+
+def _reemplazar_tabla_a04_b_e(sections, rows, prefijo):
+    """Tablas específicas de las secciones B-E de REM-A04."""
+    seccion = next(
+        (
+            seccion for seccion in sections
+            if _normalized_text(seccion['titulo']).startswith(prefijo)
+            or (
+                prefijo.startswith('SECCION I.1')
+                and 'SECCION I.1' in _normalized_text(seccion['titulo'])
+            )
+        ),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith(prefijo)
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    codigo = re.match(r'SECCI[ÓO]N\s+([A-Z])(?:\.\d+)?\b', _normalized_text(prefijo))
+    codigo = codigo.group(1) if codigo else ''
+
+    if codigo == 'B':
+        header_row = rows[inicio + 1]
+        sex_row = rows[inicio + 3] if inicio + 3 < fin else ()
+        age_row = rows[inicio + 2] if inicio + 2 < fin else ()
+        age_ranges = []
+        for column, value in enumerate(age_row):
+            if column >= 4 and isinstance(value, str) and _es_etiqueta_edad(value):
+                age_ranges.append((value.strip(), column))
+        filas = []
+        additional_rows = []
+        for row in rows[inicio + 4:fin]:
+            professional = _texto_celda(row, 0)
+            if not professional or professional.startswith('SECCIÓN'):
+                continue
+            ambos = _number(row[1]) if 1 < len(row) else None
+            hombres = _number(row[2]) if 2 < len(row) else None
+            mujeres = _number(row[3]) if 3 < len(row) else None
+            for rango, column in age_ranges:
+                masculino = _number(row[column]) if column < len(row) else None
+                femenino = _number(row[column + 1]) if column + 1 < len(row) else None
+                filas.append({
+                    'tipo_control': professional,
+                    'profesional': professional,
+                    'total': _format_number(ambos) or '0',
+                    'rango_etario': rango,
+                    'total_rango': _format_number(
+                        (masculino or Decimal('0')) + (femenino or Decimal('0'))
+                    ),
+                    'tiene_desglose_sexo_etario': True,
+                    'masculino_rango': _format_number(masculino),
+                    'femenino_rango': _format_number(femenino),
+                    'masculino_total': _format_number(hombres) or '0',
+                    'femenino_total': _format_number(mujeres) or '0',
+                    'pueblos_originarios': '—',
+                    'migrantes': '—',
+                })
+            additional_rows.append({
+                'tipo_control': professional,
+                'profesional': professional,
+                'mejor_ninez': _format_number(_number(row[44])) if 44 < len(row) else '—',
+                'sename': _format_number(_number(row[43])) if 43 < len(row) else '—',
+                'migrantes': _format_number(_number(row[41])) if 41 < len(row) else '—',
+                'pueblos_originarios': _format_number(_number(row[40])) if 40 < len(row) else '—',
+                'valores_columnas': [],
+            })
+        tabla = {
+            'titulo': 'Consultas de profesionales no médicos',
+            'filas': filas,
+            'desglose_demografico': [],
+            'columnas_adicionales': [],
+            'filas_adicionales': additional_rows,
+        }
+        seccion['tablas'] = [tabla]
+        return
+
+    if codigo == 'C':
+        filas = []
+        additional_rows = []
+        for row in rows[inicio + 3:fin]:
+            professional = _texto_celda(row, 0)
+            if not professional or professional.startswith('SECCIÓN'):
+                continue
+            ambos = _number(row[1]) if 1 < len(row) else None
+            hombres = _number(row[2]) if 2 < len(row) else None
+            mujeres = _number(row[3]) if 3 < len(row) else None
+            age_row = rows[inicio + 1]
+            sex_row = rows[inicio + 3]
+            for column in range(4, 12, 2):
+                label = _texto_celda(rows[inicio + 2], column)
+                if not label:
+                    continue
+                masculino = _number(row[column]) if column < len(row) else None
+                femenino = _number(row[column + 1]) if column + 1 < len(row) else None
+                filas.append({
+                    'tipo_control': professional,
+                    'profesional': professional,
+                    'total': _format_number(ambos) or '0',
+                    'rango_etario': label,
+                    'total_rango': _format_number(
+                        (masculino or Decimal('0')) + (femenino or Decimal('0'))
+                    ),
+                    'tiene_desglose_sexo_etario': True,
+                    'masculino_rango': _format_number(masculino),
+                    'femenino_rango': _format_number(femenino),
+                    'masculino_total': _format_number(hombres) or '0',
+                    'femenino_total': _format_number(mujeres) or '0',
+                    'pueblos_originarios': _format_number(_number(row[27])) if 27 < len(row) else '—',
+                    'migrantes': _format_number(_number(row[28])) if 28 < len(row) else '—',
+                })
+            identity_trans = _number(row[23]) if 23 < len(row) else None
+            identity_no_binario = _number(row[24]) if 24 < len(row) else None
+            additional_rows.append({
+                'tipo_control': professional,
+                'profesional': professional,
+                'identidad_trans_masculino': _format_number(identity_trans) if identity_trans is not None else '—',
+                'identidad_no_binario': _format_number(identity_no_binario) if identity_no_binario is not None else '—',
+                'personas_discapacidad': _format_number(_number(row[25])) if 25 < len(row) else '—',
+                'espacios_amigables': _format_number(_number(row[26])) if 26 < len(row) else '—',
+                'pueblos_originarios': _format_number(_number(row[27])) if 27 < len(row) else '—',
+                'migrantes': _format_number(_number(row[28])) if 28 < len(row) else '—',
+                'valores_columnas': [],
+            })
+        tabla = {
+            'titulo': 'Consultas anticoncepción de emergencia',
+            'filas': filas,
+            'desglose_demografico': [],
+            'columnas_adicionales': [],
+            'filas_adicionales': additional_rows,
+        }
+        seccion['tablas'] = [tabla]
+        return
+
+    if codigo == 'D':
+        filas = []
+        additional_rows = []
+        age_row = rows[inicio + 2] if inicio + 2 < fin else ()
+        jornada = 'Tipo de jornada'
+        for row in rows[inicio + 3:fin]:
+            if not row or not isinstance(row[0], str) or not row[0].strip():
+                continue
+            label = row[0].strip()
+            normalized_label = _normalized_text(label)
+            if normalized_label.startswith('HORARIO CONTINUADO'):
+                display_label = 'Horario continuado'
+                jornada = 'Horario continuado'
+            elif normalized_label.startswith('MEDICO'):
+                display_label = f'{jornada}: Médico/a'
+            elif normalized_label.startswith('OTROS PROFESIONALES'):
+                display_label = f'{jornada}: Otros profesionales'
+            elif normalized_label.startswith('SABADO'):
+                display_label = 'Sábado, domingo o festivos'
+                jornada = 'Sábado, domingo o festivos'
+            else:
+                display_label = label
+            ambos = _number(row[1]) if 1 < len(row) else None
+            hombres = _number(row[2]) if 2 < len(row) else None
+            mujeres = _number(row[3]) if 3 < len(row) else None
+            for column in range(4, 22):
+                rango = _texto_celda(age_row, column)
+                if not rango:
+                    continue
+                valor = _number(row[column]) if column < len(row) else None
+                filas.append({
+                    'tipo_control': display_label,
+                    'profesional': '',
+                    'total': _format_number(ambos) or '0',
+                    'rango_etario': rango,
+                    'total_rango': _format_number(valor) if valor is not None else '—',
+                    'tiene_desglose_sexo_etario': False,
+                    'sin_sexo': True,
+                    'masculino_total': _format_number(hombres) or '0',
+                    'femenino_total': _format_number(mujeres) or '0',
+                    'pueblos_originarios': _format_number(_number(row[22])) if 22 < len(row) else '—',
+                    'migrantes': _format_number(_number(row[23])) if 23 < len(row) else '—',
+                })
+            additional_rows.append({
+                'tipo_control': display_label,
+                'ambos': _format_number(ambos) or '0',
+                'hombres': _format_number(hombres) or '0',
+                'mujeres': _format_number(mujeres) or '0',
+                'pueblos_originarios': _format_number(_number(row[22])) if 22 < len(row) else '—',
+                'migrantes': _format_number(_number(row[23])) if 23 < len(row) else '—',
+                'valores_columnas': [],
+            })
+        resumen_directo = []
+        for row in rows[inicio + 4:fin]:
+            label = _texto_celda(row, 0)
+            normalized_label = _normalized_text(label)
+            if normalized_label.startswith('HORARIO CONTINUADO'):
+                resumen_directo.append({
+                    'tipo_control': label,
+                    'ambos': _format_number(_number(row[1])) if 1 < len(row) else '0',
+                    'hombres': _format_number(_number(row[2])) if 2 < len(row) else '0',
+                    'mujeres': _format_number(_number(row[3])) if 3 < len(row) else '0',
+                    'pueblos_originarios': _format_number(_number(row[22])) if 22 < len(row) else '—',
+                    'migrantes': _format_number(_number(row[23])) if 23 < len(row) else '—',
+                    'valores_columnas': [],
+                })
+            elif normalized_label.startswith(('MEDICO/A', 'MEDICO')) and len(resumen_directo) == 1:
+                resumen_directo.append({
+                    'tipo_control': label,
+                    'ambos': _format_number(_number(row[1])) if 1 < len(row) else '0',
+                    'hombres': _format_number(_number(row[2])) if 2 < len(row) else '0',
+                    'mujeres': _format_number(_number(row[3])) if 3 < len(row) else '0',
+                    'pueblos_originarios': _format_number(_number(row[22])) if 22 < len(row) else '—',
+                    'migrantes': _format_number(_number(row[23])) if 23 < len(row) else '—',
+                    'valores_columnas': [],
+                })
+            elif normalized_label.startswith('OTROS PROFESIONALES') and len(resumen_directo) == 2:
+                resumen_directo.append({
+                    'tipo_control': label,
+                    'ambos': _format_number(_number(row[1])) if 1 < len(row) else '0',
+                    'hombres': _format_number(_number(row[2])) if 2 < len(row) else '0',
+                    'mujeres': _format_number(_number(row[3])) if 3 < len(row) else '0',
+                    'pueblos_originarios': _format_number(_number(row[22])) if 22 < len(row) else '—',
+                    'migrantes': _format_number(_number(row[23])) if 23 < len(row) else '—',
+                    'valores_columnas': [],
+                })
+            if len(resumen_directo) == 3:
+                break
+        if len(resumen_directo) >= 3:
+            additional_rows = resumen_directo[:3] + additional_rows[3:]
+        tabla = {
+            'titulo': 'Consultas en horario continuado',
+            'filas': filas,
+            'desglose_demografico': [],
+            'columnas_adicionales': [],
+            'filas_adicionales': additional_rows,
+        }
+        seccion['tablas'] = [tabla]
+        return
+
+    if codigo == 'E':
+        filas = []
+        for row in rows[inicio + 1:fin]:
+            professional = _texto_celda(row, 0)
+            if not professional or professional.startswith('SECCIÓN'):
+                continue
+            total = _number(row[1]) if 1 < len(row) else None
+            if professional.upper() in {'PROFESIONAL', 'TOTAL'}:
+                continue
+            if total is None:
+                continue
+            filas.append({
+                'tipo_control': professional,
+                'profesional': professional,
+                'total': _format_number(total) or '0',
+                'rango_etario': 'Sin desglose etario',
+                'total_rango': _format_number(total) or '0',
+                'tiene_desglose_sexo_etario': False,
+                'sin_sexo': True,
+                'sin_total': True,
+                'pueblos_originarios': '—',
+                'migrantes': '—',
+            })
+        tabla = {
+            'titulo': 'Consulta abreviada',
+            'filas': filas,
+            'desglose_demografico': [],
+            'columnas_adicionales': [],
+            'filas_adicionales': [],
+        }
+        seccion['tablas'] = [tabla]
+        return
+
+    if codigo == 'F':
+        filas = []
+        componente_actual = ''
+        for row in rows[inicio + 4:fin]:
+            componente = _texto_celda(row, 0)
+            tipo = _texto_celda(row, 1)
+            if componente:
+                componente_actual = componente
+            if not componente:
+                componente = componente_actual
+            if tipo:
+                name = f'{componente}: {tipo}' if componente else tipo
+            else:
+                name = componente
+            if not name:
+                continue
+            ambos = _number(row[2]) if 2 < len(row) else None
+            hombres = _number(row[3]) if 3 < len(row) else None
+            mujeres = _number(row[4]) if 4 < len(row) else None
+            for column in range(5, 39, 2):
+                rango = _texto_celda(rows[inicio + 2], column)
+                if not rango:
+                    continue
+                masculino = _number(row[column]) if column < len(row) else None
+                femenino = _number(row[column + 1]) if column + 1 < len(row) else None
+                filas.append({
+                    'tipo_control': name,
+                    'actividad': componente,
+                    'resultado': tipo,
+                    'profesional': '',
+                    'total': _format_number(ambos) or '0',
+                    'rango_etario': rango,
+                    'total_rango': _format_number(
+                        (masculino or Decimal('0')) + (femenino or Decimal('0'))
+                    ),
+                    'tiene_desglose_sexo_etario': True,
+                    'masculino_rango': _format_number(masculino),
+                    'femenino_rango': _format_number(femenino),
+                    'masculino_total': _format_number(hombres) or '0',
+                    'femenino_total': _format_number(mujeres) or '0',
+                    'pueblos_originarios': '—',
+                    'migrantes': '—',
+                    'pueblos_no_originarios': '—',
+                })
+        additional_rows = []
+        for row in rows[inicio + 4:fin]:
+            tipo = _texto_celda(row, 1)
+            if tipo:
+                key = 'pueblos_originarios' if 'ORIGINARIO' in tipo.upper() and 'NO' not in tipo.upper() else 'pueblos_no_originarios'
+                additional_rows.append({
+                    'tipo_control': tipo,
+                    key: _format_number(_number(row[2])) if 2 < len(row) else '—',
+                    'valores_columnas': [],
+                })
+        tabla = {
+            'titulo': 'Atenciones por sanadores indígenas',
+            'filas': filas,
+            'desglose_demografico': [],
+            'columnas_adicionales': [],
+            'filas_adicionales': additional_rows,
+        }
+        seccion['tablas'] = [tabla]
+        return
+
+    if codigo == 'G':
+        filas = []
+        professional_actual = ''
+        for row in rows[inicio + 4:fin]:
+            professional = _texto_celda(row, 0)
+            prestacion = _texto_celda(row, 1)
+            if professional:
+                professional_actual = professional
+            elif not professional:
+                professional = professional_actual
+            if not (professional or prestacion):
+                continue
+            name = f'{professional}: {prestacion}' if professional and prestacion else (professional or prestacion)
+            ambos = _number(row[2]) if 2 < len(row) else None
+            hombres = _number(row[3]) if 3 < len(row) else None
+            mujeres = _number(row[4]) if 4 < len(row) else None
+            for column in range(5, 35, 2):
+                rango = _texto_celda(rows[inicio + 2], column)
+                if not rango:
+                    continue
+                masculino = _number(row[column]) if column < len(row) else None
+                femenino = _number(row[column + 1]) if column + 1 < len(row) else None
+                filas.append({
+                    'tipo_control': name,
+                    'actividad': professional,
+                    'resultado': prestacion,
+                    'profesional': professional,
+                    'total': _format_number(ambos) or '0',
+                    'rango_etario': rango,
+                    'total_rango': _format_number(
+                        (masculino or Decimal('0')) + (femenino or Decimal('0'))
+                    ),
+                    'tiene_desglose_sexo_etario': True,
+                    'masculino_rango': _format_number(masculino),
+                    'femenino_rango': _format_number(femenino),
+                    'masculino_total': _format_number(hombres) or '0',
+                    'femenino_total': _format_number(mujeres) or '0',
+                    'pueblos_originarios': _format_number(_number(row[37])) if 37 < len(row) else '—',
+                    'migrantes': _format_number(_number(row[38])) if 38 < len(row) else '—',
+                    'gestantes': _format_number(_number(row[35])) if 35 < len(row) else '—',
+                    'post_parto': _format_number(_number(row[36])) if 36 < len(row) else '—',
+                    'espacios_amigables': _format_number(_number(row[39])) if 39 < len(row) else '—',
+                })
+        tabla = {
+            'titulo': 'Intervención individual del usuario',
+            'filas': filas,
+            'desglose_demografico': [],
+            'columnas_adicionales': [],
+            'filas_adicionales': [],
+        }
+        seccion['tablas'] = [tabla]
+        return
+
+    if codigo == 'H':
+        filas = []
+        partition = ''
+        es_h2 = 'H.2' in _normalized_text(prefijo) or 'H.2' in _normalized_text(rows[inicio][0])
+        for row in rows[inicio + 3:fin]:
+            component = _texto_celda(row, 0)
+            if not component:
+                continue
+            if component.strip().lower() in {'atención farmacéutica', 'farmacovigilancia'}:
+                partition = component
+                continue
+            filas.append({
+                'tipo_control': partition,
+                'actividad': partition,
+                'resultado': component,
+                'profesional': '',
+                'total': _format_number(_number(row[2])) if 2 < len(row) else '—',
+                'rango_etario': 'Sin desglose etario',
+                'total_rango': _format_number(_number(row[2])) if 2 < len(row) else '—',
+                'tiene_desglose_sexo_etario': False,
+                'sin_sexo': True,
+                'atencion_abierta': _format_number(_number(row[2])) if 2 < len(row) else '—',
+                'atencion_cerrada': _format_number(_number(row[3])) if 3 < len(row) else '—',
+                'establecimientos': _format_number(_number(row[4])) if not es_h2 and 4 < len(row) else '—',
+                'domicilio': _format_number(_number(row[5])) if 5 < len(row) else '—',
+                'urgencia': _format_number(_number(row[4])) if es_h2 and 4 < len(row) else '—',
+            })
+        tabla = {
+            'titulo': 'Servicios farmacéuticos',
+            'filas': filas,
+            'desglose_demografico': [],
+            'columnas_adicionales': [],
+            'filas_adicionales': [],
+            'es_seccion_h1': True,
+            'es_seccion_h2': es_h2,
+        }
+        seccion['tablas'] = [tabla]
+        return
+
+    if codigo == 'I':
+        filas = []
+        fila_total_i1 = None
+        subsection = 'I.2' if 'I.2' in _normalized_text(prefijo) else 'I.1'
+        for row in rows[inicio + 4:fin]:
+            tipo = _texto_celda(row, 0)
+            if not tipo:
+                continue
+            if tipo.upper() == 'TOTAL':
+                if subsection == 'I.1':
+                    fila_total_i1 = row
+                continue
+            if subsection == 'I.1':
+                filas.append({
+                    'tipo_control': tipo,
+                    'profesional': '',
+                    'total': _format_number(_number(row[1])) if 1 < len(row) else '—',
+                    'rango_etario': 'Sin desglose etario',
+                    'total_rango': _format_number(_number(row[1])) if 1 < len(row) else '—',
+                    'sin_sexo': True,
+                    'despacho_total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+                    'despacho_completo': _zero_or_format(row[2]) if 2 < len(row) else '0',
+                    'despacho_parcial': _zero_or_format(row[3]) if 3 < len(row) else '0',
+                    'lugar_centro': _zero_or_format(row[4]) if 4 < len(row) else '0',
+                    'lugar_domicilio': _zero_or_format(row[5]) if 5 < len(row) else '0',
+                    'prescripciones_emitidas': _zero_or_format(row[6]) if 6 < len(row) else '0',
+                    'prescripciones_rechazadas': _zero_or_format(row[7]) if 7 < len(row) else '0',
+                    'coordinacion_centro': _zero_or_format(row[8]) if 8 < len(row) else '0',
+                    'coordinacion_domicilio': _zero_or_format(row[9]) if 9 < len(row) else '0',
+                    'oportunidad': _zero_or_format(row[10]) if 10 < len(row) else '0',
+                    'cardio_completo_oportuno': _zero_or_format(row[11]) if 11 < len(row) else '0',
+                    'cardio_despacho_completo': _zero_or_format(row[12]) if 12 < len(row) else '0',
+                    'cardio_despacho_parcial': _zero_or_format(row[13]) if 13 < len(row) else '0',
+                    'cardio_emitidas': _zero_or_format(row[14]) if 14 < len(row) else '0',
+                    'cardio_rechazadas': _zero_or_format(row[15]) if 15 < len(row) else '0',
+                    'urgencia_recetas': _zero_or_format(row[16]) if 16 < len(row) else '0',
+                    'urgencia_prescripciones': _zero_or_format(row[17]) if 17 < len(row) else '0',
+                })
+            else:
+                tipo_normalizado = _normalized_text(tipo)
+                if tipo_normalizado not in {'ATENCION CERRADA', 'ATENCION ABIERTA', 'URGENCIA'}:
+                    continue
+                filas.append({
+                    'tipo_control': tipo,
+                    'profesional': '',
+                    'total': _format_number(_number(row[1])) if 1 < len(row) else '—',
+                    'rango_etario': 'Sin desglose etario',
+                    'total_rango': _format_number(_number(row[1])) if 1 < len(row) else '—',
+                    'sin_sexo': True,
+                    'despacho_total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+                    'despacho_completo': _zero_or_format(row[2]) if 2 < len(row) else '0',
+                    'despacho_parcial': _zero_or_format(row[3]) if 3 < len(row) else '0',
+                    'lugar_centro': _zero_or_format(row[4]) if 4 < len(row) else '0',
+                    'lugar_domicilio': _zero_or_format(row[5]) if 5 < len(row) else '0',
+                    'lugar_otro_envio': _zero_or_format(row[6]) if 6 < len(row) else '0',
+                    'lugar_otro_recibido': _zero_or_format(row[7]) if 7 < len(row) else '0',
+                    'prescripciones_emitidas': _zero_or_format(row[8]) if 8 < len(row) else '0',
+                    'prescripciones_rechazadas': _zero_or_format(row[9]) if 9 < len(row) else '0',
+                    'receta_cheque': _zero_or_format(row[11]) if 11 < len(row) else '0',
+                    'receta_medica_retenida': _zero_or_format(row[12]) if 12 < len(row) else '0',
+                })
+        tabla = {
+            'titulo': 'Despacho de recetas ambulatorias' if subsection == 'I.1' else 'Despacho de recetas hospitalarias',
+            'filas': filas,
+            'desglose_demografico': [],
+            'columnas_adicionales': [],
+            'filas_adicionales': [],
+            'es_seccion_i1': True,
+            'es_seccion_i2': subsection == 'I.2',
+        }
+        if subsection == 'I.1' and fila_total_i1 is not None:
+            tabla['valores_unicos_i1'] = [
+                {'label': 'Despacho total', 'valor': _zero_or_format(fila_total_i1[1])},
+                {'label': 'Despacho completo', 'valor': _zero_or_format(fila_total_i1[2])},
+                {'label': 'Despacho parcial', 'valor': _zero_or_format(fila_total_i1[3])},
+                {'label': 'Lugar - Centro de salud', 'valor': _zero_or_format(fila_total_i1[4])},
+                {'label': 'Lugar - Domicilio', 'valor': _zero_or_format(fila_total_i1[5])},
+                {'label': 'Prescripciones emitidas', 'valor': _zero_or_format(fila_total_i1[6])},
+                {'label': 'Prescripciones rechazadas', 'valor': _zero_or_format(fila_total_i1[7])},
+                {'label': 'Coordinación territorial - Centro de salud', 'valor': _zero_or_format(fila_total_i1[8])},
+                {'label': 'Coordinación territorial - Domicilio', 'valor': _zero_or_format(fila_total_i1[9])},
+                {'label': 'Recetas con oportunidad', 'valor': _zero_or_format(fila_total_i1[10])},
+                {'label': 'Cardiovascular - Completo y oportuno', 'valor': _zero_or_format(fila_total_i1[11])},
+                {'label': 'Cardiovascular - Despacho completo', 'valor': _zero_or_format(fila_total_i1[12])},
+                {'label': 'Cardiovascular - Despacho parcial', 'valor': _zero_or_format(fila_total_i1[13])},
+                {'label': 'Cardiovascular - Emitidas', 'valor': _zero_or_format(fila_total_i1[14])},
+                {'label': 'Cardiovascular - Rechazadas', 'valor': _zero_or_format(fila_total_i1[15])},
+                {'label': 'Urgencia - Recetas despachadas', 'valor': _zero_or_format(fila_total_i1[16])},
+                {'label': 'Urgencia - Prescripciones despachadas', 'valor': _zero_or_format(fila_total_i1[17])},
+            ]
+        seccion['tablas'] = [tabla]
+
+
+def _reemplazar_tabla_a04_j(sections, rows):
+    seccion = next(
+        (
+            item for item in sections
+            if _normalized_text(item['titulo']).startswith('SECCION J:')
+        ),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION J:')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    profesionales = [
+        ('Médico/a', 3),
+        ('Odontólogo', 4),
+        ('Enfermera/o', 5),
+        ('Matrona/ón', 6),
+        ('Nutricionista', 7),
+        ('Técnico en Enfermería', 8),
+        ('Trabajador Social', 9),
+        ('Psicólogo', 10),
+        ('Químico Farmacéutico', 11),
+        ('Otros', 12),
+    ]
+    filas = []
+    for row in rows[inicio + 3:fin]:
+        tipo = _texto_celda(row, 0)
+        tipo_normalizado = _normalized_text(tipo)
+        if tipo_normalizado not in {'TERRESTRE', 'AEREA', 'MARITIMA'}:
+            continue
+        profesionales_valores = [
+            {'profesional': label, 'valor': _zero_or_format(row[column]) if column < len(row) else '0'}
+            for label, column in profesionales
+        ]
+        filas.append({
+            'tipo_control': tipo.title(),
+            'ronda': tipo.title(),
+            'n_rondas': _zero_or_format(row[1]) if 1 < len(row) else '0',
+            'compra_servicio': _zero_or_format(row[12]) if 12 < len(row) else '0',
+            'profesionales': profesionales_valores,
+            'sin_sexo': True,
+            'rango_etario': 'Sin desglose etario',
+            'total': '0',
+            'total_rango': '0',
+        })
+    orden = {
+        'D.I.U. T con Cobre': 1,
+        'D.I.U. con Levonorgestrel': 2,
+        'Hormonal': 3,
+        'Sólo preservativo MAC': 4,
+        'Esterilización Quirúrgica': 5,
+        'Método de Regulación de Fertilidad más Preservativos': 6,
+        'Gestantes que reciben preservativo': 7,
+        'Preservativo/Practica Sexual Segura': 8,
+        'Lubricantes': 9,
+        'Condón Femenino': 10,
+    }
+    parsed_rows.sort(
+        key=lambda item: (
+            orden.get(item['tipo_control'], 99),
+            0 if item['sexo'] == 'Mujer' else 1 if item['sexo'] in {'Hombres', 'Hombre'} else 99,
+        )
+    )
+    filas = parsed_rows
+    seccion['tablas'] = [{
+        'titulo': 'Rondas por tipo y profesional',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_j': True,
+    }]
+
+
+def _reemplazar_tabla_a04_k(sections, rows):
+    seccion = next(
+        (
+            item for item in sections
+            if _normalized_text(item['titulo']).startswith('SECCION K')
+        ),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION K')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    filas_unicas = []
+    for row in rows[inicio + 4:fin]:
+        tipo = _texto_celda(row, 0)
+        if not tipo:
+            continue
+        ambos = _number(row[1]) if 1 < len(row) else None
+        hombres = _number(row[2]) if 2 < len(row) else None
+        mujeres = _number(row[3]) if 3 < len(row) else None
+        for column in range(4, 40, 2):
+            rango = _texto_celda(rows[inicio + 2], column)
+            if not rango:
+                continue
+            masculino = _number(row[column]) if column < len(row) else None
+            femenino = _number(row[column + 1]) if column + 1 < len(row) else None
+            filas.append({
+                'tipo_control': tipo,
+                'profesional': '',
+                'total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+                'rango_etario': rango,
+                'total_rango': _format_number(
+                    (masculino or Decimal('0')) + (femenino or Decimal('0'))
+                ),
+                'tiene_desglose_sexo_etario': True,
+                'masculino_rango': _zero_or_format(row[column]) if column < len(row) else '0',
+                'femenino_rango': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                'masculino_total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+                'femenino_total': _zero_or_format(row[3]) if 3 < len(row) else '0',
+                'beneficiarios': _zero_or_format(row[40]) if 40 < len(row) else '0',
+                'gestantes': _zero_or_format(row[41]) if 41 < len(row) else '0',
+                'sename': _zero_or_format(row[42]) if 42 < len(row) else '0',
+                'mejor_ninez': _zero_or_format(row[43]) if 43 < len(row) else '0',
+            })
+        filas_unicas.append({
+            'tipo_control': tipo,
+            'beneficiarios': _zero_or_format(row[40]) if 40 < len(row) else '0',
+            'gestantes': _zero_or_format(row[41]) if 41 < len(row) else '0',
+            'sename': _zero_or_format(row[42]) if 42 < len(row) else '0',
+            'mejor_ninez': _zero_or_format(row[43]) if 43 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Clasificación de consulta nutricional',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': filas_unicas,
+        'es_seccion_k': True,
+    }]
+
+
+def _reemplazar_tabla_a04_l(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION L')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION L')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    filas_unicas = []
+    grupo = ''
+    for row in rows[inicio + 3:fin]:
+        grupo_texto = _texto_celda(row, 0)
+        detalle = _texto_celda(row, 1)
+        if grupo_texto:
+            grupo_normalizado = _normalized_text(grupo_texto)
+            if grupo_normalizado.startswith('CONSULTA DE LACTANCIA POR PROFESIONAL'):
+                grupo = 'Consulta de Lactancia por profesional'
+            elif grupo_normalizado.startswith('CONSEJERIA'):
+                grupo = 'Consejería de Lactancia'
+            elif grupo_normalizado.startswith('CONSULTA DE LACTANCIA'):
+                grupo = 'Consulta de Lactancia'
+        if not detalle:
+            continue
+        nombre = detalle
+        total = _zero_or_format(row[2]) if 2 < len(row) else '0'
+        rangos = []
+        for column, label in (
+            (3, 'De 0 a 29 días'),
+            (4, 'De 1 mes a 2 meses 29 días'),
+            (5, 'De 3 meses a 5 meses 29 días'),
+            (6, 'De 6 meses a 11 meses 29 días'),
+            (7, 'De 1 a 2 años'),
+        ):
+            rangos.append({
+                'rango_etario': label,
+                'valor': _zero_or_format(row[column]) if column < len(row) else '0',
+            })
+        filas.append({
+            'tipo_control': grupo,
+            'nombre': nombre,
+            'profesional': detalle,
+            'total': total,
+            'rango_etario': 'Sin desglose etario',
+            'total_rango': total,
+            'sin_sexo': True,
+            'rangos': rangos,
+            'gestantes': _zero_or_format(row[8]) if 8 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[9]) if 9 < len(row) else '0',
+            'migrantes': _zero_or_format(row[10]) if 10 < len(row) else '0',
+        })
+        filas_unicas.append({
+            'tipo_control': grupo,
+            'nombre': nombre,
+            'total': total,
+            'gestantes': _zero_or_format(row[8]) if 8 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[9]) if 9 < len(row) else '0',
+            'migrantes': _zero_or_format(row[10]) if 10 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Tipos de consulta',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': filas_unicas,
+        'es_seccion_l': True,
+    }]
+
+
+def _reemplazar_tabla_a04_m(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION M')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION M')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('0 - 4 años', 6),
+        ('5 - 9 años', 8),
+        ('10 - 14 años', 10),
+        ('15 - 19 años', 12),
+        ('20 - 24 años', 14),
+        ('25 - 29 años', 16),
+        ('30 - 34 años', 18),
+        ('35 - 39 años', 20),
+        ('40 - 44 años', 22),
+        ('45 - 49 años', 24),
+        ('50 - 54 años', 26),
+        ('55 - 59 años', 28),
+        ('60 - 64 años', 30),
+        ('65 - 69 años', 32),
+        ('70 - 74 años', 34),
+        ('75 - 79 años', 36),
+        ('80 y más años', 38),
+    ]
+    filas = []
+    profesional_actual = ''
+    for row in rows[inicio + 4:fin]:
+        profesional = _texto_celda(row, 0)
+        if profesional:
+            profesional_actual = profesional
+        tipo = _texto_celda(row, 1)
+        if not tipo:
+            continue
+        rangos_fila = []
+        for label, column in rangos:
+            rangos_fila.append({
+                'rango_etario': label,
+                'masculino': _zero_or_format(row[column]) if column < len(row) else '0',
+                'femenino': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+            })
+        filas.append({
+            'tipo_control': tipo,
+            'profesional': profesional_actual,
+            'tipo_atencion': tipo,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[39]) if 39 < len(row) else '0',
+            'migrantes': _zero_or_format(row[40]) if 40 < len(row) else '0',
+            'rangos': rangos_fila,
+            'rango_etario': 'Sin desglose etario',
+            'sin_sexo': False,
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Atenciones ambulatorias por el programa Tuberculosis',
+        'filas': filas,
+        'total_ambos': _format_number(sum(
+            (_number(fila['total']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'total_hombres': _format_number(sum(
+            (_number(fila['hombres']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'total_mujeres': _format_number(sum(
+            (_number(fila['mujeres']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'total_pueblos': _format_number(sum(
+            (_number(fila['pueblos_originarios']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'total_migrantes': _format_number(sum(
+            (_number(fila['migrantes']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_m': True,
+    }]
+
+
+def _reemplazar_tabla_a05_c2(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION C2')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION C2')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('Menos de 15 años', 4),
+        ('15 - 19 años', 5),
+        ('20 - 24 años', 6),
+        ('25 - 29 años', 7),
+        ('30 - 34 años', 8),
+        ('35 - 39 años', 9),
+        ('40 - 44 años', 10),
+        ('45 - 49 años', 11),
+        ('50 - 54 años', 12),
+        ('55 - 59 años', 13),
+        ('60 - 64 años', 14),
+        ('65 - 69 años', 15),
+        ('70 y más años', 16),
+    ]
+    parsed_rows = []
+    metodo_actual = ''
+    for row in rows[inicio + 3:fin]:
+        metodo = _texto_celda(row, 0)
+        submetodo = _texto_celda(row, 1)
+        if metodo:
+            metodo_actual = metodo
+        nombre = submetodo if submetodo else metodo_actual
+        if not nombre:
+            continue
+        if nombre.upper().startswith('TOTAL'):
+            continue
+        parsed_rows.append({
+            'tipo_control': metodo_actual,
+            'metodo': nombre,
+            'tipo_rowspan': (
+                7 if metodo_actual == 'Hormonal'
+                else 2 if _normalized_text(metodo_actual).startswith((
+                    'SOLO PRESERVATIVO',
+                    'ESTERILIZACION QUIRURGICA',
+                    'PRESERVATIVO/PRACTICA SEXUAL SEGURA',
+                    'LUBRICANTES',
+                ))
+                else 1
+            ),
+            'sexo': (
+                submetodo
+                if metodo_actual != 'Hormonal'
+                and submetodo in {'Mujer', 'Hombres', 'Hombre', 'Mujeres'}
+                else ''
+            ),
+            'row': row,
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'valor': _zero_or_format(row[column]) if column < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'pueblos_originarios': _zero_or_format(row[16]) if 16 < len(row) else '0',
+            'migrantes': _zero_or_format(row[17]) if 17 < len(row) else '0',
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Egresos de programa de regulación de fertilidad y salud sexual',
+        'filas': parsed_rows,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_c2': True,
+    }]
+
+
+def _reemplazar_tabla_a05_c1(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION C1')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION C1')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('Menos de 15 años', 4),
+        ('15 - 19 años', 5),
+        ('20 - 24 años', 6),
+        ('25 - 29 años', 7),
+        ('30 - 34 años', 8),
+        ('35 - 39 años', 9),
+        ('40 - 44 años', 10),
+        ('45 - 49 años', 11),
+        ('50 - 54 años', 12),
+        ('55 - 59 años', 13),
+        ('60 - 64 años', 14),
+        ('65 - 69 años', 15),
+        ('70 y más años', 16),
+    ]
+    filas = []
+    metodo_actual = ''
+    for row in rows[inicio + 3:fin]:
+        metodo = _texto_celda(row, 0)
+        sexo = _texto_celda(row, 1)
+        if metodo:
+            metodo_actual = metodo
+        if not sexo:
+            sexo = ''
+        if not (metodo or sexo):
+            continue
+        nombre = sexo if sexo else metodo_actual
+        if not nombre:
+            continue
+        filas.append({
+            'tipo_control': metodo_actual,
+            'metodo': metodo_actual,
+            'sexo': sexo,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'valor': _zero_or_format(row[column]) if column < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'espacios_amigables': _zero_or_format(row[16]) if 16 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[17]) if 17 < len(row) else '0',
+            'migrantes': _zero_or_format(row[18]) if 18 < len(row) else '0',
+            'identidad_trans_masculino': _zero_or_format(row[20]) if 20 < len(row) else '0',
+            'identidad_trans_femenino': _zero_or_format(row[21]) if 21 < len(row) else '0',
+            'identidad_no_binario': _zero_or_format(row[22]) if 22 < len(row) else '0',
+            'personas_discapacidad': _zero_or_format(row[23]) if 23 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Ingresos a salud sexual',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_c1': True,
+    }]
+
+
+def _reemplazar_tabla_a05_f(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION F:')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION F:')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    for row in rows[inicio + 5:fin]:
+        categoria = _texto_celda(row, 0)
+        if not categoria:
+            continue
+        entradas = []
+        for label, column in (
+            ('Menos de 7 meses', 6),
+            ('7 - 11 meses', 8),
+            ('12 - 17 meses', 10),
+            ('18 - 23 meses', 12),
+            ('24 - 47 meses', 14),
+            ('48 - 59 meses', 16),
+        ):
+            excel_h = column
+            excel_m = column + 1
+            tuple_h = excel_h - 1
+            tuple_m = excel_m - 1
+            entradas.append({
+                'rango_etario': label,
+                'hombres': _zero_or_format(row[tuple_h]) if tuple_h < len(row) else '0',
+                'mujeres': _zero_or_format(row[tuple_m]) if tuple_m < len(row) else '0',
+            })
+        egresos = {
+            'cumplimiento_sala': _zero_or_format(row[30]) if 30 < len(row) else '0',
+            'servicio_itinerante': _zero_or_format(row[42]) if 42 < len(row) else '0',
+            'atencion_domiciliaria': _zero_or_format(row[43]) if 43 < len(row) else '0',
+            'derivacion_especialidad': _zero_or_format(row[44]) if 44 < len(row) else '0',
+            'otros': _zero_or_format(row[45]) if 45 < len(row) else '0',
+            'inasistente': _zero_or_format(row[46]) if 46 < len(row) else '0',
+        }
+        egresos_modalidades = [
+            {
+                'modalidad': 'Cumplimiento de tratamiento Sala de Estimulación',
+                'rangos': [
+                    {'rango_etario': 'Menos de 7 meses', 'hombres': _zero_or_format(row[29]) if 29 < len(row) else '0', 'mujeres': _zero_or_format(row[30]) if 30 < len(row) else '0'},
+                    {'rango_etario': '7 - 11 meses', 'hombres': _zero_or_format(row[31]) if 31 < len(row) else '0', 'mujeres': _zero_or_format(row[32]) if 32 < len(row) else '0'},
+                    {'rango_etario': '12 - 17 meses', 'hombres': _zero_or_format(row[33]) if 33 < len(row) else '0', 'mujeres': _zero_or_format(row[34]) if 34 < len(row) else '0'},
+                    {'rango_etario': '18 - 23 meses', 'hombres': _zero_or_format(row[35]) if 35 < len(row) else '0', 'mujeres': _zero_or_format(row[36]) if 36 < len(row) else '0'},
+                    {'rango_etario': '24 - 47 meses', 'hombres': _zero_or_format(row[37]) if 37 < len(row) else '0', 'mujeres': _zero_or_format(row[38]) if 38 < len(row) else '0'},
+                    {'rango_etario': '48 - 59 meses', 'hombres': _zero_or_format(row[39]) if 39 < len(row) else '0', 'mujeres': _zero_or_format(row[40]) if 40 < len(row) else '0'},
+                ],
+            },
+            {
+                'modalidad': 'Servicio Itinerante',
+                'rangos': [
+                    {'rango_etario': 'Total', 'hombres': _zero_or_format(row[42]) if 42 < len(row) else '0', 'mujeres': '0'},
+                ],
+            },
+            {
+                'modalidad': 'Atención Domiciliaria',
+                'rangos': [
+                    {'rango_etario': 'Total', 'hombres': _zero_or_format(row[43]) if 43 < len(row) else '0', 'mujeres': '0'},
+                ],
+            },
+            {
+                'modalidad': 'Derivación a Especialidad',
+                'rangos': [
+                    {'rango_etario': 'Total', 'hombres': _zero_or_format(row[44]) if 44 < len(row) else '0', 'mujeres': '0'},
+                ],
+            },
+            {
+                'modalidad': 'Otros',
+                'rangos': [
+                    {'rango_etario': 'Total', 'hombres': _zero_or_format(row[45]) if 45 < len(row) else '0', 'mujeres': '0'},
+                ],
+            },
+            {
+                'modalidad': 'Inasistente',
+                'rangos': [
+                    {'rango_etario': 'Total', 'hombres': _zero_or_format(row[46]) if 46 < len(row) else '0', 'mujeres': '0'},
+                ],
+            },
+        ]
+        filas.append({
+            'tipo_control': categoria,
+            'categoria': categoria,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'entradas': entradas,
+            'egresos': egresos,
+            'egresos_modalidades': egresos_modalidades,
+            'pueblos_originarios': _zero_or_format(row[47]) if 47 < len(row) else '0',
+            'migrantes': _zero_or_format(row[48]) if 48 < len(row) else '0',
+            'mejor_ninez': _zero_or_format(row[49]) if 49 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Ingresos y egresos a sala de estimulación, servicio itinerante y atención domiciliaria',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_f05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_d_e(sections, rows):
+    for codigo in ('D', 'E'):
+        seccion = next(
+            (item for item in sections if _normalized_text(item['titulo']).startswith(f'SECCION {codigo}')),
+            None,
+        )
+        if seccion is None:
+            continue
+        inicio = next(
+            (
+                index for index, row in enumerate(rows)
+                if row and _normalized_text(row[0]).startswith(f'SECCION {codigo}')
+            ),
+            None,
+        )
+        if inicio is None:
+            continue
+        fin = next(
+            (
+                index for index in range(inicio + 1, len(rows))
+                if rows[index] and _es_titulo_seccion(rows[index][0])
+            ),
+            len(rows),
+        )
+        filas = []
+        if codigo == 'D':
+            for row in rows[inicio + 2:fin]:
+                concepto = _texto_celda(row, 0)
+                if not concepto:
+                    continue
+                filas.append({
+                    'tipo_control': concepto,
+                    'concepto': concepto,
+                    'total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+                    'trans_masculino': _zero_or_format(row[2]) if 2 < len(row) else '0',
+                    'personas_discapacidad': _zero_or_format(row[3]) if 3 < len(row) else '0',
+                })
+            seccion['tablas'] = [{
+                'titulo': 'Ingresos al programa de control de climaterio',
+                'filas': filas,
+                'desglose_demografico': [],
+                'columnas_adicionales': [],
+                'filas_adicionales': [],
+                'es_seccion_d05': True,
+            }]
+        else:
+            for row in rows[inicio + 2:fin]:
+                edad = _texto_celda(row, 0)
+                if not edad:
+                    continue
+                filas.append({
+                    'tipo_control': edad,
+                    'edad': edad,
+                    'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+                    'ninos': _zero_or_format(row[3]) if 3 < len(row) else '0',
+                    'ninas': _zero_or_format(row[4]) if 4 < len(row) else '0',
+                })
+            seccion['tablas'] = [{
+                'titulo': 'Ingresos a control de salud de recién nacidos',
+                'filas': filas,
+                'desglose_demografico': [],
+                'columnas_adicionales': [],
+                'filas_adicionales': [],
+                'es_seccion_e05': True,
+            }]
+
+
+def _reemplazar_tabla_a05_f1(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION F.1')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION F.1')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    for row in rows[inicio + 4:fin]:
+        categoria = _texto_celda(row, 0)
+        if not categoria:
+            continue
+        sala = []
+        for label, male_col, female_col in (
+            ('Menos de 7 meses', 6, 7),
+            ('7 - 11 meses', 8, 9),
+            ('12 - 17 meses', 10, 11),
+            ('18 - 23 meses', 12, 13),
+            ('24 - 47 meses', 14, 15),
+            ('48 - 59 meses', 16, 17),
+        ):
+            sala.append({
+                'rango_etario': label,
+                'hombres': _zero_or_format(row[male_col]) if male_col < len(row) else '0',
+                'mujeres': _zero_or_format(row[female_col]) if female_col < len(row) else '0',
+            })
+        filas.append({
+            'tipo_control': categoria,
+            'categoria': categoria,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'sala_estimulacion': sala,
+            'servicio_itinerante': [
+                {'rango_etario': '0 - 11 meses', 'hombres': _zero_or_format(row[18]) if 18 < len(row) else '0', 'mujeres': _zero_or_format(row[19]) if 19 < len(row) else '0'},
+                {'rango_etario': '12 - 23 meses', 'hombres': _zero_or_format(row[20]) if 20 < len(row) else '0', 'mujeres': _zero_or_format(row[21]) if 21 < len(row) else '0'},
+                {'rango_etario': '24 - 59 meses', 'hombres': _zero_or_format(row[22]) if 22 < len(row) else '0', 'mujeres': _zero_or_format(row[23]) if 23 < len(row) else '0'},
+            ],
+            'atencion_domiciliaria': [
+                {'rango_etario': '0 - 11 meses', 'hombres': _zero_or_format(row[24]) if 24 < len(row) else '0', 'mujeres': _zero_or_format(row[25]) if 25 < len(row) else '0'},
+                {'rango_etario': '12 - 23 meses', 'hombres': _zero_or_format(row[26]) if 26 < len(row) else '0', 'mujeres': _zero_or_format(row[27]) if 27 < len(row) else '0'},
+                {'rango_etario': '24 - 59 meses', 'hombres': _zero_or_format(row[28]) if 28 < len(row) else '0', 'mujeres': _zero_or_format(row[29]) if 29 < len(row) else '0'},
+            ],
+            'egresos': [
+                {'motivo': 'Cumplimiento de tratamiento', 'hombres': _zero_or_format(row[30]) if 30 < len(row) else '0', 'mujeres': _zero_or_format(row[31]) if 31 < len(row) else '0'},
+                {'motivo': 'Derivación a Especialidad', 'hombres': _zero_or_format(row[32]) if 32 < len(row) else '0', 'mujeres': _zero_or_format(row[33]) if 33 < len(row) else '0'},
+                {'motivo': 'Otros', 'hombres': _zero_or_format(row[34]) if 34 < len(row) else '0', 'mujeres': _zero_or_format(row[35]) if 35 < len(row) else '0'},
+                {'motivo': 'Inasistente', 'hombres': _zero_or_format(row[36]) if 36 < len(row) else '0', 'mujeres': _zero_or_format(row[37]) if 37 < len(row) else '0'},
+            ],
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Reingresos y egresos por segunda vez',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_f1': True,
+    }]
+
+
+def _reemplazar_tabla_a05_h(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION H')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION H')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('15 - 19 años', 6),
+        ('20 - 24 años', 8),
+        ('25 - 29 años', 10),
+        ('30 - 34 años', 12),
+        ('35 - 39 años', 14),
+        ('40 - 44 años', 16),
+        ('45 - 49 años', 18),
+        ('50 - 54 años', 20),
+        ('55 - 59 años', 22),
+        ('60 - 64 años', 24),
+        ('65 - 69 años', 26),
+        ('70 - 74 años', 28),
+        ('75 - 79 años', 30),
+        ('80 y más años', 32),
+    ]
+    filas = []
+    grupo = ''
+    for row in rows[inicio + 4:fin]:
+        concepto = _texto_celda(row, 1) if not _texto_celda(row, 0) else _texto_celda(row, 0)
+        programa = _texto_celda(row, 1) if _texto_celda(row, 0) and _texto_celda(row, 1) else ''
+        if programa:
+            concepto = programa
+        elif not concepto:
+            continue
+        filas.append({
+            'tipo_control': concepto,
+            'concepto': concepto,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'pueblos_originarios': _zero_or_format(row[33]) if 33 < len(row) else '0',
+            'migrantes': _zero_or_format(row[34]) if 34 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Ingresos al programa de salud cardiovascular',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_h05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_i(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION I')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION I')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('15 - 19 años', 6),
+        ('20 - 24 años', 8),
+        ('25 - 29 años', 10),
+        ('30 - 34 años', 12),
+        ('35 - 39 años', 14),
+        ('40 - 44 años', 16),
+        ('45 - 49 años', 18),
+        ('50 - 54 años', 20),
+        ('55 - 59 años', 22),
+        ('60 - 64 años', 24),
+        ('65 - 69 años', 26),
+        ('70 - 74 años', 28),
+        ('75 - 79 años', 30),
+        ('80 y más años', 32),
+    ]
+    filas = []
+    for row in rows[inicio + 4:fin]:
+        concepto = _texto_celda(row, 1) if not _texto_celda(row, 0) else _texto_celda(row, 0)
+        programa = _texto_celda(row, 1) if _texto_celda(row, 0) and _texto_celda(row, 1) else ''
+        if programa:
+            concepto = programa
+        if not concepto:
+            continue
+        filas.append({
+            'tipo_control': concepto,
+            'concepto': concepto,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'abandono': _zero_or_format(row[33]) if 33 < len(row) else '0',
+            'traslado': _zero_or_format(row[34]) if 34 < len(row) else '0',
+            'fallecimiento': _zero_or_format(row[35]) if 35 < len(row) else '0',
+            'no_cumple': _zero_or_format(row[36]) if 36 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[37]) if 37 < len(row) else '0',
+            'migrantes': _zero_or_format(row[38]) if 38 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Egresos del programa de salud cardiovascular',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_i05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_g(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION G')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION G')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    rangos = [('0 - 4 años', 6), ('5 - 9 años', 8), ('10 - 14 años', 10), ('15 - 19 años', 12)]
+    for row in rows[inicio + 4:fin]:
+        naneas = _texto_celda(row, 0)
+        if not naneas:
+            continue
+        filas.append({
+            'tipo_control': naneas,
+            'naneas': naneas,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+        })
+    seccion['tablas'] = [{
+        'titulo': 'NANEAS',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_g05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_j(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION J')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION J')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('0 - 4 años', 6),
+        ('5 - 9 años', 8),
+        ('10 - 14 años', 10),
+        ('15 - 19 años', 12),
+        ('20 - 24 años', 14),
+        ('25 - 29 años', 16),
+        ('30 - 34 años', 18),
+        ('35 - 39 años', 20),
+        ('40 - 44 años', 22),
+        ('45 - 49 años', 24),
+        ('50 - 54 años', 26),
+        ('55 - 59 años', 28),
+        ('60 - 64 años', 30),
+        ('65 - 69 años', 32),
+        ('70 - 74 años', 34),
+        ('75 - 79 años', 36),
+        ('80 y más años', 38),
+    ]
+    filas = []
+    for row in rows[inicio + 4:fin]:
+        dependencia = _texto_celda(row, 0)
+        subtipo = _texto_celda(row, 1)
+        nombre = subtipo if subtipo and not dependencia else dependencia
+        if not nombre:
+            continue
+        filas.append({
+            'tipo_control': dependencia or nombre,
+            'categoria': dependencia,
+            'nombre': nombre,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'altas': _zero_or_format(row[39]) if 39 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Ingresos y egresos al programa de dependencia',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_j05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_l(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION L')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION L')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('65 - 69 años', 5),
+        ('70 - 74 años', 7),
+        ('75 - 79 años', 9),
+        ('80 y más años', 11),
+    ]
+    filas = []
+    grupo = ''
+    for row in rows[inicio + 2:fin]:
+        principal = _texto_celda(row, 0)
+        subtipo = _texto_celda(row, 1)
+        if principal:
+            grupo = principal
+        if not subtipo:
+            continue
+        if _normalized_text(subtipo) in {'SUBTOTAL', 'TOTAL'}:
+            continue
+        filas.append({
+            'tipo_control': grupo,
+            'subtipo': subtipo,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'abandono': _zero_or_format(row[13]) if 13 < len(row) else '0',
+            'traslado': _zero_or_format(row[14]) if 14 < len(row) else '0',
+            'fallecimiento': _zero_or_format(row[15]) if 15 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[16]) if 16 < len(row) else '0',
+            'migrantes': _zero_or_format(row[17]) if 17 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Egresos del programa del adulto mayor',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_l05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_m(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION M')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION M')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('60 - 64 años', 5),
+        ('65 - 69 años', 7),
+        ('70 - 74 años', 9),
+        ('75 - 79 años', 11),
+        ('80 y más años', 13),
+    ]
+    filas = []
+    grupo = ''
+    for row in rows[inicio + 2:fin]:
+        principal = _texto_celda(row, 0)
+        subtipo = _texto_celda(row, 1)
+        if principal:
+            grupo = principal
+        if not subtipo:
+            continue
+        normalized_subtipo = _normalized_text(subtipo)
+        if normalized_subtipo in {'SUBTOTAL', 'TOTAL'} or normalized_subtipo.startswith('LOS PACIENTES'):
+            continue
+        filas.append({
+            'tipo_control': grupo,
+            'subtipo': subtipo,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'pueblos_originarios': _zero_or_format(row[15]) if 15 < len(row) else '0',
+            'migrantes': _zero_or_format(row[16]) if 16 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Ingresos y egresos del programa más adultos mayores autovalentes',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_m05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_n(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION N')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION N')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('0 - 4 años', 5),
+        ('5 - 9 años', 7),
+        ('10 - 14 años', 9),
+        ('15 - 19 años', 11),
+        ('20 - 24 años', 13),
+        ('25 - 29 años', 15),
+        ('30 - 34 años', 17),
+        ('35 - 39 años', 19),
+        ('40 - 44 años', 21),
+        ('45 - 49 años', 23),
+        ('50 - 54 años', 25),
+        ('55 - 59 años', 27),
+        ('60 - 64 años', 29),
+        ('65 - 69 años', 31),
+        ('70 - 74 años', 33),
+        ('75 - 79 años', 35),
+        ('80 y más años', 37),
+    ]
+    filas_factores = []
+    filas_diagnosticos = []
+    bloque = ''
+    grupo = ''
+    for row in rows[inicio + 3:fin]:
+        principal = _texto_celda(row, 0)
+        subtipo = _texto_celda(row, 1)
+        normalized_principal = _normalized_text(principal)
+        if normalized_principal == 'FACTORES DE RIESGO Y CONDICIONANTES DE LA SALUD MENTAL':
+            bloque = 'factores'
+            continue
+        if normalized_principal == 'PERSONAS CON DIAGNOSTICOS DE TRASTORNOS MENTALES':
+            bloque = 'diagnosticos'
+            continue
+        if principal:
+            grupo = principal
+        nombre = subtipo or principal
+        if not nombre:
+            continue
+        if normalized_principal in {'INGRESOS AL PROGRAMA', 'MOTIVO DE INGRESO'}:
+            continue
+        fila = {
+            'tipo_control': grupo,
+            'categoria': nombre,
+            'subtipo': subtipo or '',
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'gestantes': _zero_or_format(row[39]) if 39 < len(row) else '0',
+            'madre_menor_5': _zero_or_format(row[40]) if 40 < len(row) else '0',
+            'pueblos_hombres': _zero_or_format(row[41]) if 41 < len(row) else '0',
+            'pueblos_mujeres': _zero_or_format(row[42]) if 42 < len(row) else '0',
+            'sename': _zero_or_format(row[43]) if 43 < len(row) else '0',
+            'snpe': _zero_or_format(row[44]) if 44 < len(row) else '0',
+            'migrantes_hombres': _zero_or_format(row[45]) if 45 < len(row) else '0',
+            'migrantes_mujeres': _zero_or_format(row[46]) if 46 < len(row) else '0',
+            'trans_masculino': _zero_or_format(row[47]) if 47 < len(row) else '0',
+            'trans_femenino': _zero_or_format(row[48]) if 48 < len(row) else '0',
+            'espacios_amigables': _zero_or_format(row[49]) if 49 < len(row) else '0',
+        }
+        if bloque == 'factores':
+            filas_factores.append(fila)
+        elif bloque == 'diagnosticos':
+            filas_diagnosticos.append(fila)
+    seccion['tablas'] = [{
+        'titulo': 'Factores de riesgo y condicionantes de la salud mental',
+        'filas': filas_factores,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_n05_factores': True,
+    }, {
+        'titulo': 'Personas con diagnósticos de trastornos mentales',
+        'filas': filas_diagnosticos,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_n05_diagnosticos': True,
+    }]
+
+
+def _reemplazar_tabla_a05_p(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION P')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION P')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('5 - 9 años', 5),
+        ('10 - 14 años', 7),
+        ('15 - 19 años', 9),
+        ('20 - 24 años', 11),
+        ('25 - 29 años', 13),
+        ('30 - 34 años', 15),
+        ('35 - 39 años', 17),
+        ('40 - 44 años', 19),
+        ('45 - 49 años', 21),
+        ('50 - 54 años', 23),
+        ('55 - 59 años', 25),
+        ('60 - 64 años', 27),
+        ('65 - 69 años', 29),
+        ('70 - 74 años', 31),
+        ('75 - 79 años', 33),
+        ('80 y más años', 35),
+    ]
+    filas = []
+    programa = ''
+    for row in rows[inicio + 2:fin]:
+        principal = _texto_celda(row, 0)
+        rubro = _texto_celda(row, 1)
+        if principal:
+            programa = principal
+        if not rubro:
+            continue
+        filas.append({
+            'tipo_control': programa,
+            'rubro': rubro,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'pueblos_originarios': _zero_or_format(row[37]) if 37 < len(row) else '0',
+            'migrantes': _zero_or_format(row[38]) if 38 < len(row) else '0',
+            'sename': _zero_or_format(row[39]) if 39 < len(row) else '0',
+            'snpe': _zero_or_format(row[40]) if 40 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Programa de rehabilitación',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_p05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_o(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION O')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION O')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('0 - 4 años', 5),
+        ('5 - 9 años', 7),
+        ('10 - 14 años', 9),
+        ('15 - 19 años', 11),
+        ('20 - 24 años', 13),
+        ('25 - 29 años', 15),
+        ('30 - 34 años', 17),
+        ('35 - 39 años', 19),
+        ('40 - 44 años', 21),
+        ('45 - 49 años', 23),
+        ('50 - 54 años', 25),
+        ('55 - 59 años', 27),
+        ('60 - 64 años', 29),
+        ('65 - 69 años', 31),
+        ('70 - 74 años', 33),
+        ('75 - 79 años', 35),
+        ('80 y más años', 37),
+    ]
+    filas_factores = []
+    filas_diagnosticos = []
+    bloque = ''
+    grupo = ''
+    for row in rows[inicio + 3:fin]:
+        principal = _texto_celda(row, 0)
+        subtipo = _texto_celda(row, 1)
+        normalized_principal = _normalized_text(principal)
+        if normalized_principal == 'FACTORES DE RIESGO Y CONDICIONANTES DE LA SALUD MENTAL':
+            bloque = 'factores'
+            continue
+        if normalized_principal == 'PERSONAS CON DIAGNOSTICOS DE TRASTORNOS MENTALES':
+            bloque = 'diagnosticos'
+            continue
+        if principal:
+            grupo = principal
+        nombre = subtipo or principal
+        if not nombre:
+            continue
+        if normalized_principal in {'EGRESOS DEL PROGRAMA', 'MOTIVO DE EGRESO'}:
+            continue
+        fila = {
+            'tipo_control': grupo,
+            'categoria': nombre,
+            'subtipo': subtipo or '',
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'abandono': _zero_or_format(row[39]) if 39 < len(row) else '0',
+            'fallecimiento': _zero_or_format(row[40]) if 40 < len(row) else '0',
+            'traslado': _zero_or_format(row[41]) if 41 < len(row) else '0',
+            'gestantes': _zero_or_format(row[42]) if 42 < len(row) else '0',
+            'madre_menor_5': _zero_or_format(row[43]) if 43 < len(row) else '0',
+            'pueblos_hombres': _zero_or_format(row[44]) if 44 < len(row) else '0',
+            'pueblos_mujeres': _zero_or_format(row[45]) if 45 < len(row) else '0',
+            'sename': _zero_or_format(row[46]) if 46 < len(row) else '0',
+            'snpe': _zero_or_format(row[47]) if 47 < len(row) else '0',
+            'migrantes': _zero_or_format(row[48]) if 48 < len(row) else '0',
+            'trans_masculino_femenino': _zero_or_format(row[49]) if 49 < len(row) else '0',
+        }
+        if bloque == 'factores':
+            filas_factores.append(fila)
+        elif bloque == 'diagnosticos':
+            filas_diagnosticos.append(fila)
+    seccion['tablas'] = [{
+        'titulo': 'Factores de riesgo y condicionantes de la salud mental',
+        'filas': filas_factores,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_o05_factores': True,
+    }, {
+        'titulo': 'Personas con diagnósticos de trastornos mentales',
+        'filas': filas_diagnosticos,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_o05_diagnosticos': True,
+    }]
+
+
+def _reemplazar_tabla_a05_k(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION K')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION K')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('65 - 69 años', 5),
+        ('70 - 74 años', 7),
+        ('75 - 79 años', 9),
+        ('80 y más años', 11),
+    ]
+    filas = []
+    grupo = ''
+    for row in rows[inicio + 2:fin]:
+        principal = _texto_celda(row, 0)
+        subtipo = _texto_celda(row, 1)
+        if principal:
+            grupo = principal
+        if not subtipo:
+            continue
+        nombre = subtipo
+        normalized_nombre = _normalized_text(nombre)
+        if normalized_nombre in {'SUBTOTAL', 'TOTAL'}:
+            continue
+        filas.append({
+            'tipo_control': grupo,
+            'categoria': nombre,
+            'subtipo': subtipo,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'hombres': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mujeres': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[13]) if 13 < len(row) else '0',
+            'migrantes': _zero_or_format(row[14]) if 14 < len(row) else '0',
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'hombres': _zero_or_format(row[column]) if column < len(row) else '0',
+                    'mujeres': _zero_or_format(row[column + 1]) if column + 1 < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Ingresos al programa del adulto mayor',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_k05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_c(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION C')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION C:')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    metodo_actual = ''
+    for row in rows[inicio + 3:fin]:
+        metodo = _texto_celda(row, 0)
+        submetodo = _texto_celda(row, 1)
+        if metodo:
+            metodo_actual = metodo
+        if not submetodo and not metodo:
+            continue
+        nombre = submetodo if submetodo else metodo
+        grupo = metodo_actual if metodo_actual else nombre
+        if nombre.upper().startswith('TOTAL'):
+            continue
+        rangos = []
+        for column, label in (
+            (4, 'Menos de 15 años'),
+            (5, '15 - 19 años'),
+            (6, '20 - 24 años'),
+            (7, '25 - 29 años'),
+            (8, '30 - 34 años'),
+            (9, '35 - 39 años'),
+            (10, '40 - 44 años'),
+            (11, '45 - 49 años'),
+            (12, '50 - 54 años'),
+            (13, '55 - 59 años'),
+            (14, '60 - 64 años'),
+            (15, '65 - 69 años'),
+            (16, '70 y más años'),
+        ):
+            rangos.append({
+                'rango_etario': label,
+                'valor': _zero_or_format(row[column]) if column < len(row) else '0',
+            })
+        filas.append({
+            'tipo_control': grupo,
+            'metodo': nombre,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'rangos': rangos,
+            'espacios_amigables': _zero_or_format(row[16]) if 16 < len(row) else '0',
+            'cambio_metodo': _zero_or_format(row[17]) if 17 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[18]) if 18 < len(row) else '0',
+            'migrantes': _zero_or_format(row[19]) if 19 < len(row) else '0',
+            'inicio_precoz': _zero_or_format(row[21]) if 21 < len(row) else '0',
+            'post_aborto': _zero_or_format(row[22]) if 22 < len(row) else '0',
+            'identidad_trans_masculino': _zero_or_format(row[23]) if 23 < len(row) else '0',
+            'identidad_trans_femenino': _zero_or_format(row[24]) if 24 < len(row) else '0',
+            'identidad_no_binario': _zero_or_format(row[25]) if 25 < len(row) else '0',
+            'personas_discapacidad': _zero_or_format(row[26]) if 26 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Ingresos a programa de regulación de fertilidad',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_c05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_b(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION B')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION B:')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    for row in rows[inicio + 3:fin]:
+        patologia = _texto_celda(row, 0)
+        if not patologia:
+            continue
+        normalized_patologia = _normalized_text(patologia)
+        if 'GESTANTES INGRESADAS' in normalized_patologia:
+            continue
+        filas.append({
+            'tipo_control': patologia,
+            'patologia': patologia,
+            'ingresos_aro': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'victimas_violencia': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            'migrantes': _zero_or_format(row[5]) if 5 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Ingreso de gestantes con patología de alto riesgo obstétrico',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_b05': True,
+    }]
+
+
+def _reemplazar_tabla_a05_a(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION A')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION A:')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('Menor de 14 años', 4),
+        ('14 años', 5),
+        ('15 - 19 años', 6),
+        ('20 - 24 años', 7),
+        ('25 - 29 años', 8),
+        ('30 - 34 años', 9),
+        ('35 - 39 años', 10),
+        ('40 - 44 años', 11),
+        ('45 - 49 años', 12),
+        ('50 - 54 años', 13),
+        ('55 y más años', 14),
+    ]
+    filas = []
+    fila_total = None
+    for row in rows[inicio + 3:fin]:
+        condicion = _texto_celda(row, 0)
+        if not condicion:
+            continue
+        total = _zero_or_format(row[2]) if 2 < len(row) else '0'
+        if fila_total is None:
+            fila_total = row
+        filas.append({
+            'tipo_control': condicion,
+            'actividad': condicion,
+            'resultado': '',
+            'profesional': '',
+            'total': total,
+            'rango_etario': 'Sin desglose etario',
+            'sin_sexo': True,
+            'rangos': [
+                {
+                    'rango_etario': label,
+                    'valor': _zero_or_format(row[column]) if column < len(row) else '0',
+                }
+                for label, column in rangos
+            ],
+            'victimas_violencia': _zero_or_format(row[14]) if 14 < len(row) else '0',
+            'ingresos_traslado': _zero_or_format(row[15]) if 15 < len(row) else '0',
+            'personas_discapacidad': _zero_or_format(row[20]) if 20 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[21]) if 21 < len(row) else '0',
+            'migrantes': _zero_or_format(row[22]) if 22 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Ingresos de gestantes a programa prenatal',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_a05': True,
+        'total_a05': _format_number(sum(
+            (_number(fila['total']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'pueblos_a05': _format_number(sum(
+            (_number(fila['pueblos_originarios']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'discapacidad_a05': _format_number(sum(
+            (_number(fila['personas_discapacidad']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'violencia_a05': _format_number(sum(
+            (_number(fila['victimas_violencia']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'traslado_a05': _format_number(sum(
+            (_number(fila['ingresos_traslado']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+    }]
+
+
+def _reemplazar_tabla_a04_p(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION P')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION P')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    for row in rows[inicio + 2:fin]:
+        concepto = _texto_celda(row, 0)
+        if not concepto:
+            continue
+        filas.append({
+            'tipo_control': concepto,
+            'concepto': concepto,
+            'total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+            'un_profesional': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'dos_o_mas': _zero_or_format(row[3]) if 3 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Encuesta epidemiológica',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_p': True,
+    }]
+
+
+def _reemplazar_tabla_a04_u(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION U')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION U')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    for row in rows[inicio + 3:fin]:
+        concepto = _texto_celda(row, 0)
+        if not concepto:
+            continue
+        filas.append({
+            'tipo_control': concepto,
+            'concepto': concepto,
+            'total_unidades': _zero_or_format(row[1]) if 1 < len(row) else '0',
+        })
+    if not filas:
+        filas = [
+            {'tipo_control': 'BAC febriles', 'concepto': 'BAC febriles', 'total_unidades': '0'},
+            {'tipo_control': 'BAC otros eventos epidemiológicos', 'concepto': 'BAC otros eventos epidemiológicos', 'total_unidades': '0'},
+        ]
+    seccion['tablas'] = [{
+        'titulo': 'Búsqueda activa comunitaria',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_u': True,
+        'total_u': _format_number(sum(
+            (_number(fila['total_unidades']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+    }]
+
+
+def _reemplazar_tabla_a04_t(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION T')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION T')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    for row in rows[inicio + 3:fin]:
+        concepto = _texto_celda(row, 0)
+        if not concepto:
+            continue
+        filas.append({
+            'tipo_control': concepto,
+            'concepto': concepto,
+            'total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+            'menor_100': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            '100_250': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            'mayor_250': _zero_or_format(row[4]) if 4 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Búsqueda activa institucional',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_t': True,
+        'total_t': _format_number(sum(
+            (_number(fila['total']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+    }]
+
+
+def _reemplazar_tabla_a04_s(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION S')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION S')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    grupo = ''
+    for row in rows[inicio + 3:fin]:
+        grupo_texto = _texto_celda(row, 0)
+        detalle = _texto_celda(row, 1)
+        if grupo_texto:
+            grupo_normalizado = _normalized_text(grupo_texto)
+            if grupo_normalizado.startswith('LLAMADAS'):
+                grupo = 'Llamadas'
+            elif grupo_normalizado.startswith('SEGUIMIENTO'):
+                grupo = 'Seguimiento'
+        if not detalle:
+            continue
+        filas.append({
+            'tipo_control': grupo,
+            'concepto': detalle,
+            'total': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            'menor_18': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            '18_64': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            '65_mas': _zero_or_format(row[5]) if 5 < len(row) else '0',
+            'sin_sexo': True,
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Seguimiento de casos y contactos/expuestos',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_s': True,
+    }]
+
+
+def _reemplazar_tabla_a04_r(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION R')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION R')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    filas = []
+    for row in rows[inicio + 3:fin]:
+        concepto = _texto_celda(row, 0)
+        if not concepto:
+            continue
+        filas.append({
+            'tipo_control': concepto,
+            'concepto': concepto,
+            'total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+            'menor_18': _zero_or_format(row[2]) if 2 < len(row) else '0',
+            '18_64': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            '65_mas': _zero_or_format(row[4]) if 4 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Toma de muestras para vigilancia epidemiológica',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_r': True,
+        'total_r': _format_number(sum(
+            (_number(fila['total']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+    }]
+
+
+def _reemplazar_tabla_a04_q(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION Q')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION Q')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('Menor de 18 años', 3),
+        ('18 a 64 años', 4),
+        ('65 y más años', 5),
+    ]
+    filas = []
+    for row in rows[inicio + 3:fin]:
+        concepto = _texto_celda(row, 0)
+        if not concepto:
+            continue
+        filas.append({
+            'tipo_control': concepto,
+            'concepto': concepto,
+            'total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+            'menor_18': _zero_or_format(row[3]) if 3 < len(row) else '0',
+            '18_64': _zero_or_format(row[4]) if 4 < len(row) else '0',
+            '65_mas': _zero_or_format(row[5]) if 5 < len(row) else '0',
+            'lugar_trabajo': _zero_or_format(row[72]) if 72 < len(row) else '0',
+            'institucion': _zero_or_format(row[73]) if 73 < len(row) else '0',
+            'grupos_comunitarios': _zero_or_format(row[74]) if 74 < len(row) else '0',
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Entrega de quimioprofilaxis',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_q': True,
+        'total_q': _format_number(sum(
+            (_number(fila['total']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+    }]
+
+
+def _reemplazar_tabla_a04_o(sections, rows):
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION O')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION O')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    modalidades = [
+        ('Sala Estimulación', 3, 6, 8, 10),
+        ('Atención Domiciliaria', 12, 15, 17, 19),
+        ('Servicio Itinerante', 21, 24, 26, 28),
+    ]
+    rangos = [
+        ('0 - 11 meses', 'hombres', 'femenino'),
+        ('12 - 23 meses', 'hombres', 'femenino'),
+        ('24 - 59 meses', 'hombres', 'femenino'),
+    ]
+    filas = []
+    for row in rows[inicio + 4:fin]:
+        actividad = _texto_celda(row, 0)
+        if not actividad:
+            continue
+        modalidades_fila = []
+        for modalidad, total_col, col_0_11, col_12_23, col_24_59 in modalidades:
+            modalidades_fila.append({
+                'modalidad': modalidad,
+                'ambos': _zero_or_format(row[total_col]) if total_col < len(row) else '0',
+                'hombres': _zero_or_format(row[total_col + 1]) if total_col + 1 < len(row) else '0',
+                'mujeres': _zero_or_format(row[total_col + 2]) if total_col + 2 < len(row) else '0',
+                '0_11_hombres': _zero_or_format(row[col_0_11]) if col_0_11 < len(row) else '0',
+                '0_11_mujeres': _zero_or_format(row[col_0_11 + 1]) if col_0_11 + 1 < len(row) else '0',
+                '12_23_hombres': _zero_or_format(row[col_12_23]) if col_12_23 < len(row) else '0',
+                '12_23_mujeres': _zero_or_format(row[col_12_23 + 1]) if col_12_23 + 1 < len(row) else '0',
+                '24_59_hombres': _zero_or_format(row[col_24_59]) if col_24_59 < len(row) else '0',
+                '24_59_mujeres': _zero_or_format(row[col_24_59 + 1]) if col_24_59 + 1 < len(row) else '0',
+            })
+        filas.append({
+            'tipo_control': actividad,
+            'actividad': actividad,
+            'profesional': '',
+            'total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[29]) if 29 < len(row) else '0',
+            'migrantes': _zero_or_format(row[30]) if 30 < len(row) else '0',
+            'modalidades': modalidades_fila,
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Atenciones en modalidades de apoyo al desarrollo infantil',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_o': True,
+        'total_atenciones': _format_number(sum(
+            (_number(fila['total']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'total_sala': _format_number(sum(
+            (_number(modalidad['ambos']) or Decimal('0') for fila in filas for modalidad in fila['modalidades'] if modalidad['modalidad'] == 'Sala Estimulación'),
+            Decimal('0'),
+        )),
+        'total_domiciliaria': _format_number(sum(
+            (_number(modalidad['ambos']) or Decimal('0') for fila in filas for modalidad in fila['modalidades'] if modalidad['modalidad'] == 'Atención Domiciliaria'),
+            Decimal('0'),
+        )),
+        'total_itinerante': _format_number(sum(
+            (_number(modalidad['ambos']) or Decimal('0') for fila in filas for modalidad in fila['modalidades'] if modalidad['modalidad'] == 'Servicio Itinerante'),
+            Decimal('0'),
+        )),
+        'total_pueblos': _format_number(sum(
+            (_number(fila['pueblos_originarios']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'total_migrantes': _format_number(sum(
+            (_number(fila['migrantes']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+    }]
+
+
+def _reemplazar_tabla_a04_n(sections, rows):
+    seccion = next(
+        (
+            item for item in sections
+            if _normalized_text(item['titulo']).startswith('SECCION N')
+        ),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (
+            index for index, row in enumerate(rows)
+            if row and _normalized_text(row[0]).startswith('SECCION N')
+        ),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (
+            index for index in range(inicio + 1, len(rows))
+            if rows[index] and _es_titulo_seccion(rows[index][0])
+        ),
+        len(rows),
+    )
+    rangos = [
+        ('0 - 4 años', 3),
+        ('5 - 9 años', 4),
+        ('10 - 14 años', 5),
+        ('15 - 19 años', 6),
+        ('20 - 24 años', 7),
+        ('25 - 29 años', 8),
+        ('30 - 34 años', 9),
+        ('35 - 39 años', 10),
+        ('40 - 44 años', 11),
+        ('45 - 49 años', 12),
+        ('50 - 54 años', 13),
+        ('55 - 59 años', 14),
+        ('60 - 64 años', 15),
+        ('65 - 69 años', 16),
+        ('70 - 74 años', 17),
+        ('75 - 79 años', 18),
+        ('80 y más años', 19),
+    ]
+    filas = []
+    for row in rows[inicio + 3:fin]:
+        tipo = _texto_celda(row, 0)
+        if not tipo:
+            continue
+        valores_rango = [
+            {
+                'rango_etario': label,
+                'valor': _zero_or_format(row[column]) if column < len(row) else '0',
+            }
+            for label, column in rangos
+        ]
+        filas.append({
+            'tipo_control': tipo,
+            'tipo_muestra': tipo,
+            'total': _zero_or_format(row[1]) if 1 < len(row) else '0',
+            'pueblos_originarios': _zero_or_format(row[19]) if 19 < len(row) else '0',
+            'migrantes': _zero_or_format(row[20]) if 20 < len(row) else '0',
+            'rangos': valores_rango,
+            'sin_sexo': True,
+        })
+    seccion['tablas'] = [{
+        'titulo': 'Exámenes bacteriológicos procesados',
+        'filas': filas,
+        'desglose_demografico': [],
+        'columnas_adicionales': [],
+        'filas_adicionales': [],
+        'es_seccion_n': True,
+        'total_n': _format_number(sum(
+            (_number(fila['total']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'total_pueblos_n': _format_number(sum(
+            (_number(fila['pueblos_originarios']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+        'total_migrantes_n': _format_number(sum(
+            (_number(fila['migrantes']) or Decimal('0') for fila in filas),
+            Decimal('0'),
+        )),
+    }]
 
 
 def _reemplazar_tabla_a03(sections, rows, prefijo):
