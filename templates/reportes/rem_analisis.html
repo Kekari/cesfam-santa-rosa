@@ -103,16 +103,1080 @@
         </div>
     </div>
     {% for tabla in seccion.tablas %}
-    {% if tabla.es_seccion_a07_e %}
-    <div class="card-body" style="padding-top: 0;">
-        {% include "reportes/partials/a07_e.html" %}
-    </div>
-    {% endif %}
-    {% endfor %}
-    {% for tabla in seccion.tablas %}
     <div class="card-body" style="padding-top: 0;">
         <h3 style="font-size: 14px; margin: 12px 0;">{{ tabla.titulo }}</h3>
-        {% if tabla.matriz_a11 %}
+        {% if tabla.es_seccion_a09_i %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 300px;">Especialidad</th>
+                        <th rowspan="2" style="min-width: 260px;">Tipo de ingreso / egreso</th>
+                        <th colspan="3" style="text-align: center;">Total</th>
+                        {% for rango in tabla.consultas_a09_i.tipos.0.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                        <th rowspan="2" style="text-align: center;">Gestantes</th>
+                        <th rowspan="2" style="text-align: center;">60 años</th>
+                        <th colspan="2" style="text-align: center;">Consultas pertinentes</th>
+                        <th rowspan="2" style="text-align: center;">Inasistente</th>
+                        <th rowspan="2" style="text-align: center;">Compra de servicio</th>
+                        <th rowspan="2" style="text-align: center;">Ortodoncia interceptiva</th>
+                        <th rowspan="2" style="text-align: center;">Usuarios con discapacidad</th>
+                        <th rowspan="2" style="text-align: center;">Usuarios oncológicos</th>
+                        <th rowspan="2" style="text-align: center;">Contrarreferencia al alta</th>
+                        <th rowspan="2" style="text-align: center;">Migrantes</th>
+                        <th rowspan="2" style="text-align: center;">Pueblos originarios</th>
+                    </tr>
+                    <tr>
+                        <th>Ambos</th><th>H</th><th>M</th>
+                        {% for rango in tabla.consultas_a09_i.tipos.0.rangos %}
+                        <th>H</th><th>M</th>
+                        {% endfor %}
+                        <th>Según protocolo</th><th>Según condición clínica</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for tipo in tabla.consultas_a09_i.tipos %}
+                    <tr>
+                        {% if forloop.first %}<td rowspan="{{ tabla.consultas_a09_i.tipos|length }}" style="vertical-align: middle; font-weight: 600;">Consultas</td>{% endif %}
+                        <td>{{ tipo.tipo }}</td>
+                        <td style="text-align: center;">{{ tipo.total }}</td>
+                        <td style="text-align: center;">{{ tipo.hombres }}</td>
+                        <td style="text-align: center;">{{ tipo.mujeres }}</td>
+                        {% for rango in tipo.rangos %}<td style="text-align: center;">{{ rango.hombres }}</td><td style="text-align: center;">{{ rango.mujeres }}</td>{% endfor %}
+                        <td style="text-align: center;">{{ tipo.gestantes }}</td>
+                        <td style="text-align: center;">{{ tipo.sesenta_anos }}</td>
+                        <td style="text-align: center;">{{ tipo.pertinencia_referencia }}</td>
+                        <td style="text-align: center;">{{ tipo.pertinencia_clinica }}</td>
+                        <td style="text-align: center;">{{ tipo.inasistente }}</td>
+                        <td style="text-align: center;">{{ tipo.compra_servicio }}</td>
+                        <td style="text-align: center;">{{ tipo.ortodoncia_interceptiva }}</td>
+                        <td style="text-align: center;">{{ tipo.usuarios_discapacidad }}</td>
+                        <td style="text-align: center;">{{ tipo.usuarios_oncologicos }}</td>
+                        <td style="text-align: center;">{{ tipo.contrarreferencia }}</td>
+                        <td style="text-align: center;">{{ tipo.migrantes }}</td>
+                        <td style="text-align: center;">{{ tipo.pueblos_originarios }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% for especialidad in tabla.especialidades_a09_i %}
+                    {% for tipo in especialidad.tipos %}
+                    <tr>
+                        {% if forloop.first %}<td rowspan="{{ especialidad.tipos|length }}" style="vertical-align: middle; font-weight: 600;">{{ especialidad.especialidad }}</td>{% endif %}
+                        <td>{{ tipo.tipo }}</td>
+                        <td style="text-align: center;">{{ tipo.total }}</td>
+                        <td style="text-align: center;">{{ tipo.hombres }}</td>
+                        <td style="text-align: center;">{{ tipo.mujeres }}</td>
+                        {% for rango in tipo.rangos %}<td style="text-align: center;">{{ rango.hombres }}</td><td style="text-align: center;">{{ rango.mujeres }}</td>{% endfor %}
+                        <td style="text-align: center;">{{ tipo.gestantes }}</td>
+                        <td style="text-align: center;">{{ tipo.sesenta_anos }}</td>
+                        <td style="text-align: center;">{{ tipo.pertinencia_referencia }}</td>
+                        <td style="text-align: center;">{{ tipo.pertinencia_clinica }}</td>
+                        <td style="text-align: center;">{{ tipo.inasistente }}</td>
+                        <td style="text-align: center;">{{ tipo.compra_servicio }}</td>
+                        <td style="text-align: center;">{{ tipo.ortodoncia_interceptiva }}</td>
+                        <td style="text-align: center;">{{ tipo.usuarios_discapacidad }}</td>
+                        <td style="text-align: center;">{{ tipo.usuarios_oncologicos }}</td>
+                        <td style="text-align: center;">{{ tipo.contrarreferencia }}</td>
+                        <td style="text-align: center;">{{ tipo.migrantes }}</td>
+                        <td style="text-align: center;">{{ tipo.pueblos_originarios }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a09_h %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 1200px;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 360px;">Actividad</th>
+                        <th colspan="3" style="text-align: center;">Total</th>
+                        <th rowspan="2" style="text-align: center;">Procedimiento</th>
+                        <th rowspan="2" style="text-align: center;">Cirugía menor</th>
+                        <th rowspan="2" style="text-align: center;">Cirugía mayor no ambulatoria urgencia/electiva</th>
+                        <th rowspan="2" style="text-align: center;">Cirugía mayor ambulatoria urgencia/electiva</th>
+                        <th rowspan="2" style="text-align: center;">Usuarios con discapacidad</th>
+                    </tr>
+                    <tr>
+                        <th>Ambos Sexos</th><th>H</th><th>M</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a09_h %}
+                    <tr>
+                        <td>{{ fila.actividad }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        <td style="text-align: center;">{{ fila.procedimiento }}</td>
+                        <td style="text-align: center;">{{ fila.cirugia_menor }}</td>
+                        <td style="text-align: center;">{{ fila.cirugia_mayor_no_ambulatoria }}</td>
+                        <td style="text-align: center;">{{ fila.cirugia_mayor_ambulatoria }}</td>
+                        <td style="text-align: center;">{{ fila.usuarios_discapacidad }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a09_g %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 260px;">Programa</th>
+                        <th rowspan="2" style="min-width: 320px;">Actividad</th>
+                        <th rowspan="2" style="min-width: 360px;">Detalle / medida</th>
+                        <th colspan="3" style="text-align: center;">Total</th>
+                        {% for rango in tabla.grupos_a09_g.0.actividades.0.datos.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                        <th rowspan="2" style="text-align: center;">Compra de servicio</th>
+                        <th rowspan="2" style="text-align: center;">Usuarios con discapacidad</th>
+                        <th rowspan="2" style="text-align: center;">SENAME</th>
+                        <th rowspan="2" style="text-align: center;">Protección especializada a la niñez y adolescencia</th>
+                        <th rowspan="2" style="text-align: center;">Migrantes</th>
+                        <th rowspan="2" style="text-align: center;">Egreso por abandono</th>
+                        <th rowspan="2" style="text-align: center;">Ingreso integral y condición crónica</th>
+                        <th rowspan="2" style="text-align: center;">Pueblos originarios</th>
+                    </tr>
+                    <tr>
+                        <th>Ambos Sexos</th><th>H</th><th>M</th>
+                        {% for rango in tabla.grupos_a09_g.0.actividades.0.datos.rangos %}
+                        <th>H</th><th>M</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for grupo in tabla.grupos_a09_g %}
+                    {% for actividad in grupo.actividades %}
+                    {% if actividad.medidas %}
+                    {% for medida in actividad.medidas %}
+                    <tr>
+                        {% if forloop.parentloop.first and forloop.first %}
+                        <td rowspan="{{ grupo.rowspan }}" style="vertical-align: middle; font-weight: 600;">{{ grupo.programa }}</td>
+                        {% endif %}
+                        {% if forloop.first %}
+                        <td rowspan="{{ actividad.rowspan }}" style="vertical-align: middle;">{{ actividad.actividad }}</td>
+                        {% endif %}
+                        <td style="padding-left: 18px;">{{ medida.medida }}</td>
+                        <td style="text-align: center;">{{ medida.total }}</td>
+                        <td style="text-align: center;">{{ medida.hombres }}</td>
+                        <td style="text-align: center;">{{ medida.mujeres }}</td>
+                        {% for rango in medida.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ medida.compra_servicio }}</td>
+                        <td style="text-align: center;">{{ medida.usuarios_discapacidad }}</td>
+                        <td style="text-align: center;">{{ medida.sename }}</td>
+                        <td style="text-align: center;">{{ medida.proteccion_ninez }}</td>
+                        <td style="text-align: center;">{{ medida.migrantes }}</td>
+                        <td style="text-align: center;">{{ medida.egreso_abandono }}</td>
+                        <td style="text-align: center;">{{ medida.ingreso_integral_cronica }}</td>
+                        <td style="text-align: center;">{{ medida.pueblos_originarios }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
+                    <tr>
+                        {% if forloop.first %}
+                        <td rowspan="{{ grupo.rowspan }}" style="vertical-align: middle; font-weight: 600;">{{ grupo.programa }}</td>
+                        {% endif %}
+                        <td rowspan="1">{{ actividad.actividad }}</td>
+                        <td></td>
+                        <td style="text-align: center;">{{ actividad.datos.total }}</td>
+                        <td style="text-align: center;">{{ actividad.datos.hombres }}</td>
+                        <td style="text-align: center;">{{ actividad.datos.mujeres }}</td>
+                        {% for rango in actividad.datos.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ actividad.datos.compra_servicio }}</td>
+                        <td style="text-align: center;">{{ actividad.datos.usuarios_discapacidad }}</td>
+                        <td style="text-align: center;">{{ actividad.datos.sename }}</td>
+                        <td style="text-align: center;">{{ actividad.datos.proteccion_ninez }}</td>
+                        <td style="text-align: center;">{{ actividad.datos.migrantes }}</td>
+                        <td style="text-align: center;">{{ actividad.datos.egreso_abandono }}</td>
+                        <td style="text-align: center;">{{ actividad.datos.ingreso_integral_cronica }}</td>
+                        <td style="text-align: center;">{{ actividad.datos.pueblos_originarios }}</td>
+                    </tr>
+                    {% endif %}
+                    {% endfor %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a09_f1 %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 300px;">Especialidad</th>
+                        <th colspan="7" style="text-align: center;">Cirugía menor</th>
+                        <th colspan="6" style="text-align: center;">Cirugía mayor</th>
+                    </tr>
+                    <tr>
+                        <th style="text-align: center;">Total cirugía menor</th>
+                        <th style="text-align: center;">Sala de procedimiento invasivo</th>
+                        <th style="text-align: center;">Quirófano menor complejidad</th>
+                        <th style="text-align: center;">Quirófano mayor complejidad</th>
+                        <th style="text-align: center;">Implantes dentales</th>
+                        <th style="text-align: center;">Cirugía tercer molar</th>
+                        <th style="text-align: center;">Discapacidad</th>
+                        <th style="text-align: center;">Total cirugías mayores</th>
+                        <th style="text-align: center;">Ambulatoria electiva/urgencia</th>
+                        <th style="text-align: center;">No ambulatoria electiva/urgencia</th>
+                        <th style="text-align: center;">Implantes dentales</th>
+                        <th style="text-align: center;">Cirugía tercer molar</th>
+                        <th style="text-align: center;">Discapacidad</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a09_f1 %}
+                    <tr>
+                        <td>{{ fila.especialidad }}</td>
+                        <td style="text-align: center;">{{ fila.total_cirugia_menor }}</td>
+                        <td style="text-align: center;">{{ fila.menor_sala }}</td>
+                        <td style="text-align: center;">{{ fila.menor_quirofano_menor }}</td>
+                        <td style="text-align: center;">{{ fila.menor_quirofano_mayor }}</td>
+                        <td style="text-align: center;">{{ fila.implantes }}</td>
+                        <td style="text-align: center;">{{ fila.tercer_molar }}</td>
+                        <td style="text-align: center;">{{ fila.discapacidad_menor }}</td>
+                        <td style="text-align: center;">{{ fila.total_cirugia_mayor }}</td>
+                        <td style="text-align: center;">{{ fila.mayor_ambulatoria }}</td>
+                        <td style="text-align: center;">{{ fila.mayor_no_ambulatoria }}</td>
+                        <td style="text-align: center;">{{ fila.implantes_mayor }}</td>
+                        <td style="text-align: center;">{{ fila.tercer_molar_mayor }}</td>
+                        <td style="text-align: center;">{{ fila.discapacidad_mayor }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a09_f %}
+        <div class="table-responsive">
+            <table class="custom-table a09-f-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 330px;">Actividad</th>
+                        <th rowspan="2" style="min-width: 300px;">Especialidad</th>
+                        <th colspan="3" style="text-align: center;">Total</th>
+                        {% for rango in tabla.grupos_a09_f.0.filas.0.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                        <th rowspan="2" style="text-align: center;">12 años<br><span style="font-size:10px">(incluido en 10-14)</span></th>
+                        <th rowspan="2" style="text-align: center;">Gestantes</th>
+                        <th rowspan="2" style="text-align: center;">Sedación inhalatoria</th>
+                        <th rowspan="2" style="text-align: center;">60 años<br><span style="font-size:10px">(incluido en 60-64)</span></th>
+                    </tr>
+                    <tr>
+                        <th>Ambos Sexos</th><th>H</th><th>M</th>
+                        {% for rango in tabla.grupos_a09_f.0.filas.0.rangos %}
+                        <th>H</th><th>M</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for grupo in tabla.grupos_a09_f %}
+                    {% for fila in grupo.filas %}
+                    <tr>
+                        {% if forloop.first %}
+                        <td rowspan="{{ grupo.filas|length }}" style="vertical-align: middle; font-weight: 600;">{{ grupo.padre }}</td>
+                        {% endif %}
+                        <td>{{ fila.especialidad }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ fila.doce_anos }}</td>
+                        <td style="text-align: center;">{{ fila.gestantes }}</td>
+                        <td style="text-align: center;">{{ fila.sedacion_inhalatoria }}</td>
+                        <td style="text-align: center;">{{ fila.sesenta_anos }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% endfor %}
+                    {% for fila in tabla.independientes_a09_f %}
+                    <tr>
+                        <td>{{ fila.actividad }}</td>
+                        <td></td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ fila.doce_anos }}</td>
+                        <td style="text-align: center;">{{ fila.gestantes }}</td>
+                        <td style="text-align: center;">{{ fila.sedacion_inhalatoria }}</td>
+                        <td style="text-align: center;">{{ fila.sesenta_anos }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a09_c %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 360px;">Tipo de ingreso / indicador</th>
+                        <th rowspan="2" style="min-width: 180px;">Nivel</th>
+                        <th colspan="3" style="text-align: center;">Total</th>
+                        {% for rango in tabla.filas_a09_c.0.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        <th>Ambos Sexos</th><th>Hombres</th><th>Mujeres</th>
+                        {% for rango in tabla.filas_a09_c.0.rangos %}
+                        <th>Hombres</th><th>Mujeres</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a09_c %}
+                    <tr>
+                        <td>{{ fila.tipo }}</td>
+                        <td></td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                    {% for bloque in tabla.bloques_a09_c %}
+                    {% for nivel in bloque.niveles %}
+                    <tr>
+                        {% if forloop.first %}
+                        <td rowspan="{{ bloque.rowspan }}" style="vertical-align: middle; font-weight: 600;">{{ bloque.titulo }}</td>
+                        {% endif %}
+                        <td style="padding-left: 18px;">{{ nivel.nivel }}</td>
+                        <td style="text-align: center;">{{ nivel.total }}</td>
+                        <td style="text-align: center;">{{ nivel.hombres }}</td>
+                        <td style="text-align: center;">{{ nivel.mujeres }}</td>
+                        {% for rango in nivel.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                    {% if bloque.total_fila %}
+                    <tr style="font-weight: 600;">
+                        <td style="padding-left: 18px;">{{ bloque.total_fila.nivel }}</td>
+                        <td style="text-align: center;">{{ bloque.total_fila.total }}</td>
+                        <td style="text-align: center;">{{ bloque.total_fila.hombres }}</td>
+                        <td style="text-align: center;">{{ bloque.total_fila.mujeres }}</td>
+                        {% for rango in bloque.total_fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endif %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a07_e %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2">Actividad</th>
+                        <th rowspan="2">Riesgo</th>
+                        <th colspan="3" style="text-align: center;">TOTAL</th>
+                        {% for rango in tabla.filas_a07_e.0.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                        <th colspan="4" style="text-align: center;">Procedencia de la derivación</th>
+                        <th rowspan="2" style="text-align: center;">Egreso de atención de enlace</th>
+                        <th colspan="2" style="text-align: center;">Tipo de atención</th>
+                        <th rowspan="2" style="text-align: center;">Migrantes</th>
+                        <th rowspan="2" style="text-align: center;">Pueblos Originarios</th>
+                    </tr>
+                    <tr>
+                        <th>Ambos Sexos</th><th>Hombres</th><th>Mujeres</th>
+                        {% for rango in tabla.filas_a07_e.0.rangos %}
+                        <th>Hombres</th><th>Mujeres</th>
+                        {% endfor %}
+                        <th>APS</th><th>CAE/CDT/CRS</th><th>Hospitalización</th><th>Urgencia</th>
+                        <th>Presencial</th><th>Remota</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a07_e %}
+                    <tr>
+                        {% if fila.mostrar_actividad %}
+                        <td rowspan="{{ fila.actividad_rowspan }}" style="vertical-align: middle;">{{ fila.actividad }}</td>
+                        {% endif %}
+                        <td>{{ fila.riesgo }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ fila.procedencia_aps }}</td>
+                        <td style="text-align: center;">{{ fila.procedencia_cae }}</td>
+                        <td style="text-align: center;">{{ fila.procedencia_hospital }}</td>
+                        <td style="text-align: center;">{{ fila.procedencia_urgencia }}</td>
+                        <td style="text-align: center;">{{ fila.egreso_otros }}</td>
+                        <td style="text-align: center;">{{ fila.tipo_presencial }}</td>
+                        <td style="text-align: center;">{{ fila.tipo_remota }}</td>
+                        <td style="text-align: center;">{{ fila.migrantes }}</td>
+                        <td style="text-align: center;">{{ fila.pueblos_originarios }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a07_f %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2">TIPO ACTIVIDAD</th>
+                        <th rowspan="2">Actividad / subactividad</th>
+                        <th colspan="3" style="text-align: center;">TOTAL</th>
+                        {% for rango in tabla.filas_a07_f.0.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                        <th rowspan="2">N.º sesiones</th>
+                        <th rowspan="2">Gestantes</th>
+                        <th rowspan="2">Migrantes</th>
+                        <th rowspan="2">Pueblos Originarios</th>
+                        <th rowspan="2">SENAME</th>
+                        <th rowspan="2">Protección especializada a la niñez y adolescencia</th>
+                        <th colspan="2" style="text-align: center;">TRANS</th>
+                    </tr>
+                    <tr>
+                        <th>Ambos Sexos</th><th>Hombres</th><th>Mujeres</th>
+                        {% for rango in tabla.filas_a07_f.0.rangos %}
+                        <th>Hombre</th><th>Mujer</th>
+                        {% endfor %}
+                        <th>Masculino</th><th>Femenino</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a07_f %}
+                    <tr>
+                        {% if fila.mostrar_tipo %}
+                        <td rowspan="{{ fila.tipo_rowspan }}" style="vertical-align: middle;">{{ fila.tipo_actividad }}</td>
+                        {% endif %}
+                        <td>{{ fila.subactividad }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ fila.sesiones }}</td>
+                        <td style="text-align: center;">{{ fila.gestantes }}</td>
+                        <td style="text-align: center;">{{ fila.migrantes }}</td>
+                        <td style="text-align: center;">{{ fila.pueblos_originarios }}</td>
+                        <td style="text-align: center;">{{ fila.sename }}</td>
+                        <td style="text-align: center;">{{ fila.proteccion_ninez }}</td>
+                        <td style="text-align: center;">{{ fila.trans_masculino }}</td>
+                        <td style="text-align: center;">{{ fila.trans_femenino }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a07_g %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 620px;">Tipo actividad</th>
+                        <th colspan="3" style="text-align: center;">Total</th>
+                        <th colspan="2" style="text-align: center;">Menor de 18 años</th>
+                        <th colspan="2" style="text-align: center;">18 años y más</th>
+                    </tr>
+                    <tr>
+                        <th style="text-align: center;">Total</th>
+                        <th style="text-align: center;">Hombres</th>
+                        <th style="text-align: center;">Mujeres</th>
+                        <th style="text-align: center;">Hombres</th>
+                        <th style="text-align: center;">Mujeres</th>
+                        <th style="text-align: center;">Hombres</th>
+                        <th style="text-align: center;">Mujeres</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a07_g %}
+                    <tr>
+                        <td>{{ fila.actividad }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        <td style="text-align: center;">{{ fila.menor_hombres }}</td>
+                        <td style="text-align: center;">{{ fila.menor_mujeres }}</td>
+                        <td style="text-align: center;">{{ fila.adulto_hombres }}</td>
+                        <td style="text-align: center;">{{ fila.adulto_mujeres }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a07_h %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 260px;">Actividad</th>
+                        <th rowspan="2" style="text-align: center;">Total</th>
+                        <th colspan="8" style="text-align: center;">Rango etario y sexo</th>
+                        <th colspan="3" style="text-align: center;">Identidad de género</th>
+                    </tr>
+                    <tr>
+                        {% for rango in tabla.filas_a07_h.0.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                        <th style="text-align: center;">Trans Masculino</th>
+                        <th style="text-align: center;">Trans Femenina</th>
+                        <th style="text-align: center;">No Binario/a</th>
+                    </tr>
+                    <tr>
+                        <th></th>
+                        <th></th>
+                        {% for rango in tabla.filas_a07_h.0.rangos %}
+                        <th style="text-align: center;">Hombre</th>
+                        <th style="text-align: center;">Mujer</th>
+                        {% endfor %}
+                        <th></th><th></th><th></th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a07_h %}
+                    <tr>
+                        <td>{{ fila.actividad }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ fila.trans_masculino }}</td>
+                        <td style="text-align: center;">{{ fila.trans_femenino }}</td>
+                        <td style="text-align: center;">{{ fila.no_binario }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_d %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 340px;">Tipo de pacientes</th>
+                        <th rowspan="2" style="min-width: 220px;">Demora / situación</th>
+                        <th colspan="3" style="text-align: center;">Total</th>
+                        {% if tabla.principal_a08_d %}
+                        {% for rango in tabla.principal_a08_d.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                        {% endif %}
+                        <th rowspan="2" style="text-align: center;">Beneficiarios</th>
+                        <th rowspan="2" style="text-align: center;">Hospitalización domiciliaria</th>
+                    </tr>
+                    <tr>
+                        <th style="text-align: center;">Ambos Sexos</th>
+                        <th style="text-align: center;">Hombres</th>
+                        <th style="text-align: center;">Mujeres</th>
+                        {% if tabla.principal_a08_d %}
+                        {% for rango in tabla.principal_a08_d.rangos %}
+                        <th style="text-align: center;">Hombres</th>
+                        <th style="text-align: center;">Mujeres</th>
+                        {% endfor %}
+                        {% endif %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% if tabla.principal_a08_d %}
+                    <tr>
+                        <td>{{ tabla.principal_a08_d.tipo }}</td>
+                        <td></td>
+                        <td style="text-align: center;">{{ tabla.principal_a08_d.total }}</td>
+                        <td style="text-align: center;">{{ tabla.principal_a08_d.hombres }}</td>
+                        <td style="text-align: center;">{{ tabla.principal_a08_d.mujeres }}</td>
+                        {% for rango in tabla.principal_a08_d.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ tabla.principal_a08_d.beneficiarios }}</td>
+                        <td style="text-align: center;">{{ tabla.principal_a08_d.hospitalizacion_domiciliaria }}</td>
+                    </tr>
+                    {% endif %}
+                    {% for fila in tabla.situaciones_a08_d %}
+                    {% if fila.demoras %}
+                    {% for demora in fila.demoras %}
+                    <tr>
+                        {% if forloop.first %}
+                        <td rowspan="{{ fila.demoras|length }}" style="vertical-align: middle;">{{ fila.tipo }}</td>
+                        {% endif %}
+                        <td style="padding-left: 18px;">{{ demora.demora }}</td>
+                        <td style="text-align: center;">{{ demora.total }}</td>
+                        <td style="text-align: center;">{{ demora.hombres }}</td>
+                        <td style="text-align: center;">{{ demora.mujeres }}</td>
+                        {% for rango in demora.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ demora.beneficiarios }}</td>
+                        <td style="text-align: center;">{{ demora.hospitalizacion_domiciliaria }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
+                    <tr>
+                        <td>{{ fila.tipo }}</td>
+                        <td></td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ fila.beneficiarios }}</td>
+                        <td style="text-align: center;">{{ fila.hospitalizacion_domiciliaria }}</td>
+                    </tr>
+                    {% endif %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_r %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 240px;">Identificación del animal mordedor</th>
+                        <th colspan="3" style="text-align: center;">Total</th>
+                        {% for rango in tabla.filas_a08_r.0.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                        <th colspan="2" style="text-align: center;">Tipo de mordedura</th>
+                    </tr>
+                    <tr>
+                        <th>Ambos Sexos</th><th>Hombres</th><th>Mujeres</th>
+                        {% for rango in tabla.filas_a08_r.0.rangos %}
+                        <th>Hombres</th><th>Mujeres</th>
+                        {% endfor %}
+                        <th>Única</th><th>Múltiple</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_r %}
+                    <tr>
+                        <td>{{ fila.animal }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ fila.unica }}</td>
+                        <td style="text-align: center;">{{ fila.multiple }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_p %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 800px;">
+                <thead>
+                    <tr>
+                        <th style="min-width: 360px;">Tipo de atención</th>
+                        <th style="text-align: center;">Total</th>
+                        <th style="text-align: center;">De turno</th>
+                        <th style="text-align: center;">De llamada</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_p %}
+                    <tr>
+                        <td>{{ fila.tipo }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.de_turno }}</td>
+                        <td style="text-align: center;">{{ fila.de_llamada }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_n %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 280px;">Causas de la intervención</th>
+                        <th colspan="3" style="text-align: center;">Totales</th>
+                        {% for rango in tabla.filas_a08_n.0.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        <th style="text-align: center;">Ambos Sexos</th>
+                        <th style="text-align: center;">Hombres</th>
+                        <th style="text-align: center;">Mujeres</th>
+                        {% for rango in tabla.filas_a08_n.0.rangos %}
+                        <th style="text-align: center;">Hombres</th>
+                        <th style="text-align: center;">Mujeres</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_n %}
+                    <tr>
+                        <td>{{ fila.causa }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_m %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 950px;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 180px;">Tipo de acción</th>
+                        <th rowspan="2" style="min-width: 160px;">Medio de traslado</th>
+                        <th colspan="3" style="text-align: center;">Total de traslados</th>
+                        <th rowspan="2" style="text-align: center;">Beneficiarios</th>
+                        <th rowspan="2" style="text-align: center;">Por compra de servicios</th>
+                        <th rowspan="2" style="text-align: center;">Otros</th>
+                    </tr>
+                    <tr>
+                        <th style="text-align: center;">Ambos</th>
+                        <th style="text-align: center;">SAMU</th>
+                        <th style="text-align: center;">No SAMU</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for grupo in tabla.grupos_a08_m %}
+                    {% for fila in grupo.filas %}
+                    <tr>
+                        {% if forloop.first %}
+                        <td rowspan="{{ grupo.filas|length }}" style="vertical-align: middle;">{{ grupo.tipo }}</td>
+                        {% endif %}
+                        <td>{{ fila.medio }}</td>
+                        <td style="text-align: center;">{{ fila.ambos }}</td>
+                        <td style="text-align: center;">{{ fila.samu }}</td>
+                        <td style="text-align: center;">{{ fila.no_samu }}</td>
+                        <td style="text-align: center;">{{ fila.beneficiarios }}</td>
+                        <td style="text-align: center;">{{ fila.compra_servicios }}</td>
+                        <td style="text-align: center;">{{ fila.otros }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_l %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 850px;">
+                <thead>
+                    <tr>
+                        <th style="min-width: 220px;">Tipo</th>
+                        <th style="min-width: 220px;">Detalle</th>
+                        <th style="text-align: center;">Total</th>
+                        <th style="text-align: center;">Beneficiarios</th>
+                        <th style="text-align: center;">Por compra de servicios</th>
+                        <th style="text-align: center;">Otros</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for grupo in tabla.grupos_a08_l %}
+                    {% for fila in grupo.filas %}
+                    <tr>
+                        {% if forloop.first %}
+                        <td rowspan="{{ grupo.filas|length }}" style="vertical-align: middle;">{{ grupo.tipo }}</td>
+                        {% endif %}
+                        <td>{{ fila.detalle }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.beneficiarios }}</td>
+                        <td style="text-align: center;">{{ fila.compra_servicios }}</td>
+                        <td style="text-align: center;">{{ fila.otros }}</td>
+                    </tr>
+                    {% endfor %}
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_k %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 1500px;">
+                <thead>
+                    <tr>
+                        <th rowspan="3" style="min-width: 300px;">Tipo de acción</th>
+                        <th rowspan="3" style="min-width: 220px;">Detalle</th>
+                        <th colspan="3" style="text-align: center;">N.º intervenciones</th>
+                        <th rowspan="3" style="text-align: center;">Beneficiarios</th>
+                        <th colspan="3" style="text-align: center;">Tiempo de llegada - críticas</th>
+                        <th colspan="3" style="text-align: center;">Tiempo de llegada - no críticas</th>
+                        <th colspan="3" style="text-align: center;">Atributos de intervención crítica</th>
+                    </tr>
+                    <tr>
+                        <th rowspan="2" style="text-align: center;">Total</th>
+                        <th rowspan="2" style="text-align: center;">Críticas</th>
+                        <th rowspan="2" style="text-align: center;">No críticas</th>
+                        <th style="text-align: center;">0-20 min</th>
+                        <th style="text-align: center;">Más de 20 hasta 40 min</th>
+                        <th style="text-align: center;">Más de 40 min</th>
+                        <th style="text-align: center;">0-20 min</th>
+                        <th style="text-align: center;">Más de 20 hasta 40 min</th>
+                        <th style="text-align: center;">Más de 40 min</th>
+                        <th style="text-align: center;">0-8 min</th>
+                        <th style="text-align: center;">9-20 min</th>
+                        <th style="text-align: center;">Más de 20 hasta 40 min</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_k %}
+                    <tr>
+                        {% if fila.mostrar_accion %}
+                        <td rowspan="2" style="vertical-align: middle;">{{ fila.accion }}</td>
+                        {% endif %}
+                        <td>{{ fila.subaccion }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.criticas }}</td>
+                        <td style="text-align: center;">{{ fila.no_criticas }}</td>
+                        <td style="text-align: center;">{{ fila.beneficiarios }}</td>
+                        <td style="text-align: center;">{{ fila.critico_0_20 }}</td>
+                        <td style="text-align: center;">{{ fila.critico_20_40 }}</td>
+                        <td style="text-align: center;">{{ fila.critico_40 }}</td>
+                        <td style="text-align: center;">{{ fila.no_critico_0_20 }}</td>
+                        <td style="text-align: center;">{{ fila.no_critico_20_40 }}</td>
+                        <td style="text-align: center;">{{ fila.no_critico_40 }}</td>
+                        <td style="text-align: center;">{{ fila.atributo_0_8 }}</td>
+                        <td style="text-align: center;">{{ fila.atributo_9_20 }}</td>
+                        <td style="text-align: center;">{{ fila.atributo_20_40 }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_j %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 800px;">
+                <thead>
+                    <tr>
+                        <th style="min-width: 340px;">Tipo de acción</th>
+                        <th style="min-width: 220px;">Detalle</th>
+                        <th style="text-align: center;">Total de llamadas</th>
+                        <th style="text-align: center;">Llamadas válidas</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_j %}
+                    <tr>
+                        <td>{{ fila.tipo_accion }}</td>
+                        <td>{{ fila.subaccion }}</td>
+                        <td style="text-align: center;">{{ fila.total_llamadas }}</td>
+                        <td style="text-align: center;">{{ fila.llamadas_validas }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_i %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 700px;">
+                <thead>
+                    <tr>
+                        <th style="min-width: 520px;">Patología</th>
+                        <th style="text-align: center;">Cantidad</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_i %}
+                    <tr{% if fila.es_total %} style="font-weight: 700; background: var(--bg-main);"{% endif %}>
+                        <td>{{ fila.patologia }}</td>
+                        <td style="text-align: center;">{{ fila.cantidad }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_h %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 900px;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 260px;">Concepto</th>
+                        <th rowspan="2" style="min-width: 220px;">Subconcepto</th>
+                        <th rowspan="2" style="text-align: center;">Total</th>
+                        <th colspan="6" style="text-align: center;">Rango etario (años)</th>
+                        <th rowspan="2" style="text-align: center;">Beneficiarios</th>
+                    </tr>
+                    <tr>
+                        {% for rango in tabla.filas_a08_h.0.rangos %}
+                        <th style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_h %}
+                    <tr>
+                        {% if fila.mostrar_concepto %}
+                        <td rowspan="2" style="vertical-align: middle;">{{ fila.concepto }}</td>
+                        {% endif %}
+                        <td>{{ fila.subconcepto }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.valor }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ fila.beneficiarios }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_g1 %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 900px;">
+                <thead>
+                    <tr>
+                        <th rowspan="2" style="min-width: 260px;">Concepto</th>
+                        <th colspan="4" style="text-align: center;">Agresor/a</th>
+                        <th colspan="2" style="text-align: center;">Total</th>
+                    </tr>
+                    <tr>
+                        <th style="text-align: center;">Pareja / Ex pareja</th>
+                        <th style="text-align: center;">Familiar</th>
+                        <th style="text-align: center;">Conocido/a</th>
+                        <th style="text-align: center;">Desconocido/a</th>
+                        <th style="text-align: center;">Hombre</th>
+                        <th style="text-align: center;">Mujer</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_g1 %}
+                    <tr>
+                        <td>{{ fila.concepto }}</td>
+                        <td style="text-align: center;">{{ fila.pareja }}</td>
+                        <td style="text-align: center;">{{ fila.familiar }}</td>
+                        <td style="text-align: center;">{{ fila.conocido }}</td>
+                        <td style="text-align: center;">{{ fila.desconocido }}</td>
+                        <td style="text-align: center;">{{ fila.hombres }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_e %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: 700px;">
+                <thead>
+                    <tr>
+                        <th style="min-width: 340px;">Pacientes con indicación de observación</th>
+                        <th style="min-width: 220px;">Tiempo de permanencia</th>
+                        <th style="text-align: center;">Total</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_e %}
+                    <tr>
+                        {% if forloop.first %}
+                        <td rowspan="{{ tabla.filas_a08_e|length }}" style="vertical-align: middle;">{{ fila.categoria }}</td>
+                        {% endif %}
+                        <td style="padding-left: 18px;">{{ fila.demora }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_c %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th style="min-width: 280px;">Especialidades</th>
+                        <th style="text-align: center;">Total</th>
+                        <th style="text-align: center;">De turno</th>
+                        <th style="text-align: center;">Consultor de llamada</th>
+                        <th style="text-align: center;">Otros</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_c %}
+                    <tr{% if fila.es_total %} style="font-weight: 700; background: var(--bg-main);"{% endif %}>
+                        <td>{{ fila.especialidad }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.de_turno }}</td>
+                        <td style="text-align: center;">{{ fila.consultor }}</td>
+                        <td style="text-align: center;">{{ fila.otros }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.es_seccion_a08_a3 %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="3" style="min-width: 220px;">Profesional</th>
+                        <th colspan="3" style="text-align: center;">Total</th>
+                        <th colspan="34" style="text-align: center;">Rango etario y sexo</th>
+                        <th rowspan="3" style="text-align: center;">Beneficiarios</th>
+                        <th rowspan="3" style="text-align: center;">Demanda de Urgencia</th>
+                    </tr>
+                    <tr>
+                        <th rowspan="2" style="text-align: center;">Ambos Sexos</th>
+                        <th rowspan="2" style="text-align: center;">Hombres</th>
+                        <th rowspan="2" style="text-align: center;">Mujeres</th>
+                        {% for rango in tabla.filas_a08_a3.0.rangos %}
+                        <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        {% for rango in tabla.filas_a08_a3.0.rangos %}
+                        <th style="text-align: center;">Hombres</th>
+                        <th style="text-align: center;">Mujeres</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for fila in tabla.filas_a08_a3 %}
+                    <tr>
+                        <td>{{ fila.profesional }}</td>
+                        <td style="text-align: center;">{{ fila.total }}</td>
+                        <td style="text-align: center;">{{ fila.hombres_total }}</td>
+                        <td style="text-align: center;">{{ fila.mujeres_total }}</td>
+                        {% for rango in fila.rangos %}
+                        <td style="text-align: center;">{{ rango.hombres }}</td>
+                        <td style="text-align: center;">{{ rango.mujeres }}</td>
+                        {% endfor %}
+                        <td style="text-align: center;">{{ fila.beneficiarios }}</td>
+                        <td style="text-align: center;">{{ fila.demanda }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% elif tabla.matriz_a11 %}
         <div class="table-responsive">
             <table class="custom-table" style="width: 100%; min-width: max-content;">
                 <thead>

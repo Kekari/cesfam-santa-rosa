@@ -494,6 +494,11 @@ body {
   background-color: #f8fafc;
 }
 
+.custom-table.a09-f-table th:nth-child(n+3),
+.custom-table.a09-f-table td:nth-child(n+3) {
+  text-align: center;
+}
+
 /* Status Badges */
 .badge {
   display: inline-block;

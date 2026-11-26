@@ -793,6 +793,947 @@ class TablaREMUniformeTests(TestCase):
     @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
     @patch('reportes.views.listar_hojas_archivo')
     @patch('reportes.views.analizar_archivo')
+    def test_analisis_a07_muestra_seccion_e_con_datos_de_planilla(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a07_e', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a07-e.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A07'
+        seccion = 'SECCIÓN E: ACTIVIDADES DE PROFESIONAL DE ENLACE SEGÚN RIESGO'
+        hoja['A6'] = 'REM-07 Atención de Especialidades'
+        hoja['A10'] = seccion
+        hoja['A11'] = 'Profesional de Enlace'
+        hoja['C11'] = 'TOTAL'
+        hoja['F12'] = '15 - 17 años'
+        hoja['C13'] = 'Ambos Sexos'
+        hoja['A14'] = 'Ingreso a Atención de PDE'
+        hoja['B14'] = 'Riesgo Alto (G3)'
+        hoja['C14'] = 17
+        hoja['F14'] = 8
+        hoja['AJ14'] = 6
+        hoja['B15'] = 'Riesgo Moderado (G2)'
+        hoja['C15'] = 3
+        hoja['A16'] = 'SECCIÓN F: OTRAS ACTIVIDADES'
+        listar_hojas_mock.return_value = [{'codigo': 'A07', 'titulo': 'REM-07'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A07', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Ingreso a Atención de PDE', count=1)
+        self.assertContains(response, 'Riesgo Alto (G3)')
+        self.assertContains(response, 'Riesgo Moderado (G2)')
+        self.assertContains(response, 'Procedencia de la derivación')
+        self.assertContains(response, '>17</td>')
+        self.assertContains(response, '>8</td>')
+        self.assertContains(response, '>6</td>')
+        self.assertNotContains(response, 'No se detectaron tablas con columnas numéricas Total')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a07_muestra_seccion_f_con_datos_de_planilla(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a07_f', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a07-f.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A07'
+        seccion = 'SECCIÓN F: ACTIVIDADES COMITÉ DE PROTECCIÓN DE INFANCIA Y ADOLESCENCIA (CPIA)'
+        hoja['A6'] = 'REM-07 Atención de Especialidades'
+        hoja['A10'] = seccion
+        hoja['A11'] = 'TIPO ACTIVIDAD'
+        hoja['C11'] = 'TOTAL'
+        hoja['F12'] = '0 - 4 años'
+        hoja['C13'] = 'Ambos Sexos'
+        hoja['A14'] = 'Análisis de casos'
+        hoja['B14'] = 'Sospecha de Maltrato Infantil'
+        hoja['C14'] = 20
+        hoja['F14'] = 8
+        hoja['T14'] = 4
+        hoja['V14'] = 3
+        hoja['A16'] = 'SECCIÓN G: OTRA ACTIVIDAD'
+        listar_hojas_mock.return_value = [{'codigo': 'A07', 'titulo': 'REM-07'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A07', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Análisis de casos')
+        self.assertContains(response, 'Sospecha de Maltrato Infantil')
+        self.assertContains(response, 'N.º sesiones')
+        self.assertContains(response, '>20</td>')
+        self.assertContains(response, '>8</td>')
+        self.assertContains(response, '>4</td>')
+        self.assertNotContains(response, 'No se detectaron tablas con columnas numéricas Total')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a07_muestra_seccion_h_con_datos_de_planilla(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a07_h', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a07-h.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A07'
+        seccion = 'SECCIÓN H: TERAPIA HORMONAL GÉNERO AFIRMATIVA (THGA)'
+        hoja['A6'] = 'REM-07 Atención de Especialidades'
+        hoja['A10'] = seccion
+        hoja['A11'] = 'Actividad'
+        hoja['B11'] = 'TOTAL'
+        hoja['C11'] = 'RANGO ETARIO Y SEXO'
+        hoja['K11'] = 'IDENTIDAD DE GÉNERO'
+        hoja['C12'] = '18 - 19 años'
+        hoja['E12'] = '20 - 24 años'
+        hoja['G12'] = '25 - 29 años'
+        hoja['I12'] = '30 años o más'
+        hoja['A14'] = 'N.º de personas en atención'
+        hoja['B14'] = 25
+        hoja['C14'] = 3
+        hoja['D14'] = 4
+        hoja['E14'] = 5
+        hoja['F14'] = 6
+        hoja['G14'] = 2
+        hoja['H14'] = 3
+        hoja['I14'] = 1
+        hoja['J14'] = 1
+        hoja['K14'] = 7
+        hoja['L14'] = 8
+        hoja['M14'] = 9
+        listar_hojas_mock.return_value = [{'codigo': 'A07', 'titulo': 'REM-07'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A07', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'N.º de personas en atención')
+        self.assertContains(response, 'Rango etario y sexo')
+        self.assertContains(response, 'Identidad de género')
+        self.assertContains(response, '>25</td>')
+        self.assertContains(response, '>7</td>')
+        self.assertContains(response, '>9</td>')
+        self.assertNotContains(response, 'No se detectaron tablas con columnas numéricas Total')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a07_muestra_seccion_g_con_datos_de_planilla(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a07_g', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a07-g.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A07'
+        seccion = 'SECCIÓN G: ACTIVIDADES COMITÉ ONCOLÓGICO'
+        hoja['A6'] = 'REM-07 Atención de Especialidades'
+        hoja['A10'] = seccion
+        hoja['A11'] = 'TIPO ACTIVIDAD'
+        hoja['C11'] = 'Total'
+        hoja['F11'] = 'Menor de 18 años'
+        hoja['H11'] = '18 años y más'
+        hoja['A14'] = 'Casos confirmados presentados a comité'
+        hoja['C14'] = 12
+        hoja['D14'] = 5
+        hoja['E14'] = 7
+        hoja['F14'] = 2
+        hoja['G14'] = 3
+        hoja['H14'] = 3
+        hoja['I14'] = 4
+        hoja['A15'] = 'Casos totales presentados a comité'
+        hoja['C15'] = 20
+        listar_hojas_mock.return_value = [{'codigo': 'A07', 'titulo': 'REM-07'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A07', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Casos confirmados presentados a comité')
+        self.assertContains(response, 'Menor de 18 años')
+        self.assertContains(response, '18 años y más')
+        self.assertContains(response, '>12</td>')
+        self.assertContains(response, '>5</td>')
+        self.assertContains(response, '>4</td>')
+        self.assertNotContains(response, 'No se detectaron tablas con columnas numéricas Total')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_d_con_anidaciones(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_d', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-d.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN D: PACIENTES CON INDICACIÓN DE HOSPITALIZACIÓN'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A102'] = seccion
+        hoja['A103'] = 'TIPO DE PACIENTES'
+        hoja['C103'] = 'TOTAL'
+        hoja['F103'] = 'RANGO ETARIO'
+        hoja['C105'] = 'Ambos Sexos'
+        hoja['D105'] = 'Hombres'
+        hoja['E105'] = 'Mujeres'
+        hoja['F104'] = '0 - 4 años'
+        hoja['A106'] = 'Total de pacientes con indicación de hospitalización'
+        hoja['C106'] = 30
+        hoja['D106'] = 12
+        hoja['E106'] = 18
+        hoja['F106'] = 2
+        hoja['G106'] = 3
+        hoja['A107'] = 'Pacientes que ingresan a cama hospitalaria'
+        hoja['B107'] = 'Menos de 12 Horas'
+        hoja['C107'] = 10
+        hoja['D107'] = 4
+        hoja['E107'] = 6
+        hoja['F107'] = 1
+        hoja['G107'] = 2
+        hoja['B108'] = '12 - 24 Horas'
+        hoja['C108'] = 8
+        hoja['D108'] = 3
+        hoja['E108'] = 5
+        hoja['B109'] = 'Mayor a 24 Horas'
+        hoja['C109'] = 7
+        hoja['D109'] = 2
+        hoja['E109'] = 5
+        hoja['A110'] = 'Pacientes que rechazan hospitalización'
+        hoja['C110'] = 5
+        hoja['D110'] = 2
+        hoja['E110'] = 3
+        hoja['F110'] = 1
+        hoja['G110'] = 4
+        hoja['AN106'] = 11
+        hoja['AO106'] = 9
+        hoja['AN107'] = 6
+        hoja['AO107'] = 3
+        hoja['AN110'] = 2
+        hoja['AO110'] = 1
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Pacientes en espera de hospitalización')
+        self.assertContains(response, 'Total de pacientes')
+        self.assertContains(response, 'Menos de 12 Horas')
+        self.assertContains(response, '12 - 24 Horas')
+        self.assertContains(response, 'Mayor a 24 Horas')
+        self.assertContains(response, 'Pacientes que rechazan hospitalización')
+        self.assertContains(response, '>30</td>')
+        self.assertContains(response, '>2</td>')
+        self.assertContains(response, '>3</td>')
+        self.assertContains(response, '>1</td>')
+        self.assertContains(response, '>4</td>')
+        self.assertContains(response, 'Beneficiarios')
+        self.assertContains(response, 'Hospitalización domiciliaria')
+        self.assertContains(response, '>11</td>')
+        self.assertContains(response, '>9</td>')
+        self.assertContains(response, 'rowspan="3"')
+        self.assertContains(response, '>10</td>')
+        self.assertContains(response, '>4</td>')
+        self.assertContains(response, '>6</td>')
+        self.assertContains(response, '>8</td>')
+        self.assertContains(response, '>3</td>')
+        self.assertContains(response, '>5</td>')
+        self.assertContains(response, '>7</td>')
+        self.assertContains(response, '>2</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_e_con_tiempos_anidados(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_e', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-e.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN E: PACIENTES CON INDICACIÓN DE OBSERVACIÓN EN SAR Y SAPU'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A114'] = seccion
+        hoja['A115'] = 'PACIENTES CON INDICACIÓN DE OBSERVACIÓN'
+        hoja['D115'] = 'TOTAL'
+        hoja['A116'] = 'Pacientes que permanecen en observación'
+        hoja['C116'] = 'Menos de 2 Horas'
+        hoja['D116'] = 10
+        hoja['C117'] = '2 a 6 Horas'
+        hoja['D117'] = 8
+        hoja['C118'] = 'Mayor a 6 Horas'
+        hoja['D118'] = 7
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Pacientes con indicación de observación')
+        self.assertContains(response, 'Menos de 2 Horas')
+        self.assertContains(response, '2 a 6 Horas')
+        self.assertContains(response, 'Mayor a 6 Horas')
+        self.assertContains(response, 'rowspan="3"')
+        self.assertContains(response, '>10</td>')
+        self.assertContains(response, '>8</td>')
+        self.assertContains(response, '>7</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_p_segun_documento(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_p', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-p.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN P: ATENCIONES MÉDICAS POR VIOLENCIA SEXUAL'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A197'] = seccion
+        hoja['A198'] = 'TIPO DE ATENCIÓN'
+        hoja['B198'] = 'TOTAL'
+        hoja['C198'] = 'De Turno'
+        hoja['D198'] = 'De llamada'
+        hoja['A199'] = 'Atención por médico perito'
+        hoja['B199'] = 12
+        hoja['C199'] = 7
+        hoja['D199'] = 5
+        hoja['A200'] = 'Atención otros médicos'
+        hoja['B200'] = 8
+        hoja['C200'] = 3
+        hoja['D200'] = 5
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Atenciones médicas por violencia sexual')
+        self.assertContains(response, 'Atención por médico perito')
+        self.assertContains(response, 'Atención otros médicos')
+        self.assertContains(response, '>12</td>')
+        self.assertContains(response, '>7</td>')
+        self.assertContains(response, '>5</td>')
+        self.assertContains(response, '>8</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_n_con_rangos_y_sexo(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_n', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-n.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN N: CLASIFICACIÓN DE LAS INTERVENCIONES'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A184'] = seccion
+        hoja['A185'] = 'CAUSAS DE LA INTERVENCIÓN'
+        hoja['B185'] = 'TOTALES'
+        hoja['E185'] = 'RANGO ETARIO'
+        hoja['B187'] = 'Ambos Sexos'
+        hoja['C187'] = 'Hombres'
+        hoja['D187'] = 'Mujeres'
+        hoja['E187'] = 'Hombres'
+        hoja['F187'] = 'Mujeres'
+        hoja['A188'] = 'Síndrome Coronario Agudo'
+        hoja['B188'] = 20
+        hoja['C188'] = 12
+        hoja['D188'] = 8
+        hoja['E188'] = 3
+        hoja['F188'] = 2
+        hoja['G188'] = 4
+        hoja['H188'] = 3
+        hoja['A189'] = 'Paro Cardiorrespiratorio'
+        hoja['B189'] = 10
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Clasificación por grandes grupos de diagnósticos')
+        self.assertContains(response, 'Síndrome Coronario Agudo')
+        self.assertContains(response, '0 - 4 años')
+        self.assertContains(response, '>20</td>')
+        self.assertContains(response, '>12</td>')
+        self.assertContains(response, '>8</td>')
+        self.assertContains(response, '>3</td>')
+        self.assertContains(response, '>2</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_m_con_traslados_anidados(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_m', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-m.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN M: TRASLADO SECUNDARIO'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A175'] = seccion
+        hoja['A176'] = 'TIPO DE ACCIÓN'
+        hoja['C176'] = 'TOTAL DE TRASLADOS'
+        hoja['F176'] = 'Beneficiarios'
+        hoja['G176'] = 'Por compra de servicios'
+        hoja['H176'] = 'Otros'
+        hoja['C177'] = 'Ambos'
+        hoja['D177'] = 'SAMU'
+        hoja['E177'] = 'NO SAMU'
+        hoja['A178'] = 'Crítico'
+        hoja['B178'] = 'Aéreo'
+        hoja['C178'] = 12
+        hoja['D178'] = 7
+        hoja['E178'] = 5
+        hoja['F178'] = 9
+        hoja['G178'] = 2
+        hoja['H178'] = 1
+        hoja['B179'] = 'Terrestre'
+        hoja['C179'] = 8
+        hoja['B180'] = 'Marítimo'
+        hoja['C180'] = 4
+        hoja['A181'] = 'No Crítico'
+        hoja['B181'] = 'Aéreo'
+        hoja['C181'] = 6
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Traslado secundario')
+        self.assertContains(response, 'Crítico')
+        self.assertContains(response, 'No Crítico')
+        self.assertContains(response, 'Aéreo')
+        self.assertContains(response, '>12</td>')
+        self.assertContains(response, '>7</td>')
+        self.assertContains(response, '>5</td>')
+        self.assertContains(response, '>9</td>')
+        self.assertContains(response, 'rowspan="3"')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_l_con_grupos_anidados(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_l', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-l.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN L: TRASLADOS PRIMARIOS'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A167'] = seccion
+        hoja['A168'] = 'TIPO'
+        hoja['C168'] = 'Total'
+        hoja['D168'] = 'Beneficiarios'
+        hoja['E168'] = 'Por compra de servicios'
+        hoja['F168'] = 'Otros'
+        hoja['A169'] = 'SAMU'
+        hoja['B169'] = 'Básico'
+        hoja['C169'] = 10
+        hoja['D169'] = 8
+        hoja['E169'] = 2
+        hoja['F169'] = 0
+        hoja['B170'] = 'Avanzado'
+        hoja['C170'] = 15
+        hoja['A171'] = 'Enrutado'
+        hoja['B171'] = 'Básico'
+        hoja['C171'] = 5
+        hoja['A172'] = 'No SAMU'
+        hoja['B172'] = 'Terrestre'
+        hoja['C172'] = 7
+        hoja['B173'] = 'Marítimo'
+        hoja['C173'] = 3
+        hoja['B174'] = 'Aéreo'
+        hoja['C174'] = 4
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Traslados primarios')
+        self.assertContains(response, 'SAMU')
+        self.assertContains(response, 'Avanzado')
+        self.assertContains(response, 'No SAMU')
+        self.assertContains(response, 'Por compra de servicios')
+        self.assertContains(response, '>10</td>')
+        self.assertContains(response, '>8</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_k_con_tiempos_y_atributos(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_k', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-k.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN K: INTERVENCIONES PRE HOSPITALARIAS (SAMU)'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A162'] = seccion
+        hoja['A163'] = 'TIPO DE ACCIÓN'
+        hoja['C163'] = 'N.º INTERVENCIONES'
+        hoja['F163'] = 'Beneficiarios'
+        hoja['G163'] = 'Tiempo críticas'
+        hoja['J163'] = 'Tiempo no críticas'
+        hoja['M163'] = 'Atributos críticas'
+        hoja['A165'] = 'Intervenciones Clínicas Pre Hospitalarias'
+        hoja['B165'] = 'Intervención de Móvil Básico'
+        hoja['C165'] = 20
+        hoja['D165'] = 12
+        hoja['E165'] = 8
+        hoja['F165'] = 18
+        hoja['G165'] = 5
+        hoja['H165'] = 4
+        hoja['I165'] = 3
+        hoja['J165'] = 4
+        hoja['K165'] = 3
+        hoja['L165'] = 1
+        hoja['M165'] = 6
+        hoja['N165'] = 4
+        hoja['O165'] = 2
+        hoja['B166'] = 'Intervención de Móvil Avanzado'
+        hoja['C166'] = 15
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Intervenciones pre hospitalarias')
+        self.assertContains(response, 'Intervención de Móvil Básico')
+        self.assertContains(response, 'Intervención de Móvil Avanzado')
+        self.assertContains(response, 'Tiempo de llegada - críticas')
+        self.assertContains(response, 'Atributos de intervención crítica')
+        self.assertContains(response, '>20</td>')
+        self.assertContains(response, '>18</td>')
+        self.assertContains(response, '>6</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_j_con_llamadas(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_j', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-j.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN J: LLAMADOS DE URGENCIA'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A159'] = seccion
+        hoja['A160'] = 'TIPO DE ACCIÓN'
+        hoja['C160'] = 'Total de Llamadas'
+        hoja['D160'] = 'Llamadas Válidas'
+        hoja['A161'] = 'Centro Regulador, Centro de Despacho o Centro Coordinador'
+        hoja['B161'] = 'N.º llamados de urgencia'
+        hoja['C161'] = 25
+        hoja['D161'] = 20
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Llamados de urgencia')
+        self.assertContains(response, 'N.º llamados de urgencia')
+        self.assertContains(response, 'Total de llamadas')
+        self.assertContains(response, 'Llamadas válidas')
+        self.assertContains(response, '>25</td>')
+        self.assertContains(response, '>20</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_i_con_patologias_y_total(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_i', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-i.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN I: MOTIVOS DE ATENCIÓN POR EMERGENCIA OBSTÉTRICA'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A143'] = seccion
+        hoja['A144'] = 'PATOLOGÍA'
+        hoja['B144'] = 'Cantidad'
+        hoja['A146'] = 'Preeclampsia Severa'
+        hoja['B146'] = 12
+        hoja['A147'] = 'Eclampsia'
+        hoja['B147'] = 4
+        hoja['A158'] = 'TOTAL'
+        hoja['B158'] = 16
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Motivos de atención por emergencia obstétrica')
+        self.assertContains(response, 'Preeclampsia Severa')
+        self.assertContains(response, 'Eclampsia')
+        self.assertContains(response, '>12</td>')
+        self.assertContains(response, '>4</td>')
+        self.assertContains(response, '>16</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_h_con_beneficiarios(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_h', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-h.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN H: ATENCIONES POR ANTICONCEPCIÓN DE EMERGENCIA'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A138'] = seccion
+        hoja['A139'] = 'CONCEPTO'
+        hoja['C139'] = 'TOTAL'
+        hoja['D139'] = 'RANGO ETARIO'
+        hoja['J139'] = 'Beneficiarios'
+        hoja['D140'] = '10 - 14 años'
+        hoja['E140'] = '15 - 19 años'
+        hoja['F140'] = '20 - 24 años'
+        hoja['G140'] = '25 - 34 años'
+        hoja['H140'] = '35 - 44 años'
+        hoja['I140'] = '45 - 54 años'
+        hoja['A141'] = 'Atención por Anticoncepción de Emergencia'
+        hoja['B141'] = 'Con entrega de Anticonceptivo'
+        hoja['C141'] = 12
+        hoja['D141'] = 1
+        hoja['E141'] = 2
+        hoja['F141'] = 3
+        hoja['G141'] = 4
+        hoja['H141'] = 1
+        hoja['I141'] = 1
+        hoja['J141'] = 9
+        hoja['B142'] = 'Sin entrega de Anticonceptivo'
+        hoja['C142'] = 8
+        hoja['J142'] = 6
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Atenciones por anticoncepción de emergencia')
+        self.assertContains(response, 'Con entrega de Anticonceptivo')
+        self.assertContains(response, 'Sin entrega de Anticonceptivo')
+        self.assertContains(response, 'Beneficiarios')
+        self.assertContains(response, '>12</td>')
+        self.assertContains(response, '>9</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_g1_con_agresor(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_g1', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-g1.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN G.1: CARACTERIZACIÓN DEL AGRESOR'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A132'] = seccion
+        hoja['A133'] = 'CONCEPTO'
+        hoja['B133'] = 'AGRESOR/A'
+        hoja['F133'] = 'Total'
+        hoja['B134'] = 'Pareja/ Ex pareja'
+        hoja['C134'] = 'Familiar'
+        hoja['D134'] = 'Conocido/a'
+        hoja['E134'] = 'Desconocido/a'
+        hoja['F134'] = 'Hombre'
+        hoja['G134'] = 'Mujer'
+        hoja['A135'] = 'Violencia Intrafamiliar'
+        hoja['B135'] = 4
+        hoja['C135'] = 3
+        hoja['D135'] = 2
+        hoja['E135'] = 1
+        hoja['F135'] = 6
+        hoja['G135'] = 4
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Caracterización del agresor')
+        self.assertContains(response, 'Violencia Intrafamiliar')
+        self.assertContains(response, 'Pareja / Ex pareja')
+        self.assertContains(response, '>4</td>')
+        self.assertContains(response, '>6</td>')
+        self.assertContains(response, '>4</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_c_con_tabla_del_documento(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_c', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-c.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN C: ATENCIONES REALIZADAS POR MÉDICOS Y ODONTÓLOGOS ESPECIALISTAS'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A79'] = seccion
+        hoja['A80'] = 'ESPECIALIDADES'
+        hoja['B80'] = 'TOTAL'
+        hoja['C80'] = 'De turno'
+        hoja['D80'] = 'Consultor de llamada'
+        hoja['E80'] = 'Otros'
+        hoja['A81'] = 'Medicina Interna'
+        hoja['B81'] = 12
+        hoja['C81'] = 5
+        hoja['D81'] = 4
+        hoja['E81'] = 3
+        hoja['A101'] = 'TOTAL'
+        hoja['B101'] = 12
+        hoja['C101'] = 5
+        hoja['D101'] = 4
+        hoja['E101'] = 3
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Atenciones por especialidad')
+        self.assertContains(response, 'Medicina Interna')
+        self.assertContains(response, 'Consultor de llamada')
+        self.assertContains(response, '>12</td>')
+        self.assertContains(response, '>5</td>')
+        self.assertContains(response, '>TOTAL</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a08_muestra_seccion_a3_con_tabla_del_documento(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a08_a3', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a08-a3.xlsm',
+            nombre_original='Serie A.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A08'
+        seccion = 'SECCIÓN A.3: ATENCIONES DE URGENCIA REALIZADAS EN ESTABLECIMIENTOS DE BAJA COMPLEJIDAD'
+        hoja['A6'] = 'REM-A08 Atención de Urgencia'
+        hoja['A27'] = seccion
+        hoja['A28'] = 'PROFESIONAL'
+        hoja['B28'] = 'TOTAL'
+        hoja['E28'] = 'RANGO ETARIO Y SEXO'
+        hoja['AM28'] = 'Beneficiarios'
+        hoja['AN28'] = 'Demanda de Urgencia'
+        hoja['E29'] = '0 - 4'
+        hoja['G29'] = '5 - 9'
+        hoja['A31'] = 'Médico'
+        hoja['B31'] = 25
+        hoja['C31'] = 10
+        hoja['D31'] = 15
+        hoja['E31'] = 3
+        hoja['F31'] = 4
+        hoja['G31'] = 5
+        hoja['H31'] = 6
+        hoja['AL31'] = 2
+        hoja['AM31'] = 7
+        hoja['AN31'] = 18
+        listar_hojas_mock.return_value = [{'codigo': 'A08', 'titulo': 'REM-A08'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A08', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Atenciones por profesional')
+        self.assertContains(response, 'Médico')
+        self.assertContains(response, 'Rango etario y sexo')
+        self.assertContains(response, 'Beneficiarios')
+        self.assertContains(response, 'Demanda de Urgencia')
+        self.assertContains(response, '>25</td>')
+        self.assertContains(response, '>7</td>')
+        self.assertContains(response, '>18</td>')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
     def test_analisis_a08_muestra_rangos_y_columnas_complementarias(
         self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
     ):

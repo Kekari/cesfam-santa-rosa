@@ -1809,7 +1809,7 @@ def rem_analisis_view(request):
                 if seccion_seleccionada and seccion['titulo'] != seccion_seleccionada:
                     continue
                 for tabla in seccion['tablas']:
-                    if tabla.get('es_seccion_a07_e') or tabla.get('es_seccion_a07_f'):
+                    if tabla.get('es_seccion_a07_e') or tabla.get('es_seccion_a07_f') or tabla.get('es_seccion_a07_g') or tabla.get('es_seccion_a07_h') or tabla.get('es_seccion_a08_a3') or tabla.get('es_seccion_a08_c') or tabla.get('es_seccion_a08_d') or tabla.get('es_seccion_a08_e') or tabla.get('es_seccion_a08_g1') or tabla.get('es_seccion_a08_h') or tabla.get('es_seccion_a08_i') or tabla.get('es_seccion_a08_j') or tabla.get('es_seccion_a08_k') or tabla.get('es_seccion_a08_l') or tabla.get('es_seccion_a08_m') or tabla.get('es_seccion_a08_n') or tabla.get('es_seccion_a08_p') or tabla.get('es_seccion_a08_r'):
                         continue
                     tabla['filas'] = [
                         fila for fila in tabla['filas']
@@ -1910,6 +1910,36 @@ def rem_analisis_view(request):
                     or tabla.get('es_seccion_a07_b')
                     or tabla.get('es_seccion_a07_c')
                     or tabla.get('es_seccion_a07_d')
+                    or tabla.get('es_seccion_a07_e')
+                    or tabla.get('es_seccion_a07_f')
+                    or tabla.get('es_seccion_a07_g')
+                    or tabla.get('es_seccion_a07_h')
+                    or tabla.get('es_seccion_a08_a3')
+                    or tabla.get('es_seccion_a08_c')
+                    or tabla.get('es_seccion_a08_d')
+                    or tabla.get('es_seccion_a08_e')
+                    or tabla.get('es_seccion_a08_g1')
+                    or tabla.get('es_seccion_a08_h')
+                    or tabla.get('es_seccion_a09_c')
+                    or tabla.get('es_seccion_a09_f')
+                    or tabla.get('es_seccion_a09_f1')
+                    or tabla.get('es_seccion_a09_g')
+                    or tabla.get('es_seccion_a09_h')
+                    or tabla.get('es_seccion_a09_i')
+                    or tabla.get('es_seccion_a09_f')
+                    or tabla.get('es_seccion_a09_f1')
+                    or tabla.get('es_seccion_a09_g')
+                    or tabla.get('es_seccion_a09_h')
+                    or tabla.get('es_seccion_a09_i')
+                    or tabla.get('es_seccion_a08_i')
+                    or tabla.get('es_seccion_a08_j')
+                    or tabla.get('es_seccion_a08_k')
+                    or tabla.get('es_seccion_a08_l')
+                    or tabla.get('es_seccion_a08_m')
+                    or tabla.get('es_seccion_a08_n')
+                    or tabla.get('es_seccion_a08_p')
+                    or tabla.get('es_seccion_a08_r')
+                    or tabla.get('es_seccion_a09_c')
                     or tabla.get('es_seccion_a07_a1')
                     or tabla.get('es_seccion_a07_b')
                     or tabla.get('es_seccion_a07_c')
@@ -1968,7 +1998,7 @@ def rem_analisis_view(request):
             if hoja_seleccionada == 'A07':
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
-                        if tabla.get('es_seccion_a07_a1') or tabla.get('es_seccion_a07_b') or tabla.get('es_seccion_a07_c') or tabla.get('es_seccion_a07_d') or tabla.get('es_seccion_a07_e') or tabla.get('es_seccion_a07_f'):
+                        if tabla.get('es_seccion_a07_a1') or tabla.get('es_seccion_a07_b') or tabla.get('es_seccion_a07_c') or tabla.get('es_seccion_a07_d') or tabla.get('es_seccion_a07_e') or tabla.get('es_seccion_a07_f') or tabla.get('es_seccion_a07_g') or tabla.get('es_seccion_a07_h'):
                             tabla['matriz_a07'] = None
                         elif tabla.get('es_rem_a07'):
                             tabla['matriz_a07'] = _matriz_rem_a07(tabla)
