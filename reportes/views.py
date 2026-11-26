@@ -531,11 +531,11 @@ def _universo_a04(tabla, titulo_seccion, archivo=None):
         mujeres = _sumar_valores([fila['mujeres'] for fila in matriz['filas']])
         ambos = _sumar_valores([hombres, mujeres])
 
-    if ambos == '—':
+    if ambos == '0':
         ambos = '0'
-    if hombres == '—':
+    if hombres == '0':
         hombres = '0'
-    if mujeres == '—':
+    if mujeres == '0':
         mujeres = '0'
 
     campos = {
@@ -600,10 +600,10 @@ def _universo_a04(tabla, titulo_seccion, archivo=None):
         valores = [
             fila.get(campo)
             for fila in fuentes
-            if fila.get(campo) not in (None, '—')
+            if fila.get(campo) not in (None, '0')
         ]
         campos[campo] = _sumar_valores(valores) if valores else '0'
-        if campos[campo] == '—':
+        if campos[campo] == '0':
             campos[campo] = '0'
 
     if codigo == 'D':
@@ -616,7 +616,7 @@ def _universo_a04(tabla, titulo_seccion, archivo=None):
         campos['identidad_trans_masculino'],
         campos['identidad_no_binario'],
     ])
-    if campos['identidad_genero'] == '—':
+    if campos['identidad_genero'] == '0':
         campos['identidad_genero'] = '0'
 
     return {
@@ -637,19 +637,31 @@ def _sumar_valores(valores):
         except (InvalidOperation, TypeError):
             continue
     if not numeros:
-        return '—'
+        return '0'
     return format(sum(numeros, Decimal('0')).normalize(), 'f')
 
 
 def _matriz_a02(tabla, universo):
     """Una fila por profesional / estado, con Ambos Sexos, Hombres, Mujeres y Hombres/Mujeres por rango etario."""
     rangos = list(dict.fromkeys(fila['rango_etario'] for fila in tabla['filas']))
+    adicionales_por_tipo = {}
+    for fila_adicional in tabla.get('filas_adicionales', []):
+        tipo = str(fila_adicional.get('tipo_control') or '').strip()
+        profesional = str(fila_adicional.get('profesional') or '').strip()
+        adicionales_por_tipo[(tipo, profesional)] = fila_adicional
+        adicionales_por_tipo.setdefault(tipo, fila_adicional)
     categorias = {}
     for fila in tabla['filas']:
         nombre = fila['tipo_control'].strip()
         # Celdas sueltas de la hoja (por ejemplo códigos numéricos) no son categorías.
         if not nombre or nombre.replace('.', '', 1).isdigit() or nombre.upper() == 'TOTAL':
             continue
+        adicional = (
+            adicionales_por_tipo.get((nombre, str(fila.get('profesional') or '').strip()))
+            or adicionales_por_tipo.get(nombre)
+            or adicionales_por_tipo.get(str(fila.get('profesional') or '').strip())
+            or {}
+        )
         categoria = categorias.setdefault(nombre, {
             'nombre': nombre,
             'actividad': fila.get('actividad', ''),
@@ -657,16 +669,25 @@ def _matriz_a02(tabla, universo):
             'ambos': fila.get('total') or '0',
             'hombres': fila.get('masculino_total') or '0',
             'mujeres': fila.get('femenino_total') or '0',
-            'pueblos_originarios': fila.get('pueblos_originarios') or '—',
-            'migrantes': fila.get('migrantes') or '—',
+            'pueblos_originarios': (
+                adicional.get('pueblos_originarios')
+                or fila.get('pueblos_originarios')
+                or '0'
+            ),
+            'migrantes': (
+                adicional.get('migrantes')
+                or fila.get('migrantes')
+                or '0'
+            ),
+            'adicionales': {},
             'rangos': {},
         })
         categoria['rangos'][fila['rango_etario']] = (
-            (fila.get('total_rango') or '—',)
+            (fila.get('total_rango') or '0',)
             if fila.get('sin_sexo') or fila.get('rango_simple') else
             (
-                fila.get('masculino_rango') if fila.get('masculino_rango') is not None else '—',
-                fila.get('femenino_rango') if fila.get('femenino_rango') is not None else '—',
+                fila.get('masculino_rango') if fila.get('masculino_rango') is not None else '0',
+                fila.get('femenino_rango') if fila.get('femenino_rango') is not None else '0',
             )
         )
     sin_sexo = any(fila_t.get('sin_sexo') for fila_t in tabla['filas'])
@@ -677,21 +698,482 @@ def _matriz_a02(tabla, universo):
     filas = []
     for categoria in categorias.values():
         categoria['valores_rangos'] = [
-            categoria['rangos'].get(rango, ('—',) if rango in simples else ('—', '—'))
+            categoria['rangos'].get(rango, ('0',) if rango in simples else ('0', '0'))
             for rango in rangos
         ]
+        adicional = (
+            adicionales_por_tipo.get((categoria['nombre'], ''))
+            or adicionales_por_tipo.get(categoria['nombre'])
+            or {}
+        )
+        for key, value in adicional.items():
+            if key not in {
+                'tipo_control', 'profesional', 'ambos', 'hombres', 'mujeres',
+                'valores_columnas',
+            }:
+                categoria['adicionales'][key] = value or '0'
         filas.append(categoria)
+    etiquetas_adicionales = {
+        'mejor_ninez': 'Mejor Niñez',
+        'sename': 'SENAME',
+        'migrantes': 'Migrantes',
+        'pueblos_originarios': 'Pueblos Originarios',
+        'identidad_trans_masculino': 'Transmasculino',
+        'identidad_no_binario': 'No binarie',
+        'personas_discapacidad': 'Personas con discapacidad',
+        'espacios_amigables': 'Espacios Amigables/Adolescentes',
+        'gestantes': 'Gestantes',
+        'post_parto': 'Post parto',
+        'pueblos_no_originarios': 'Pueblos No Originarios',
+        'despacho_cerrada': 'Despacho total Atención Cerrada',
+        'despacho_abierta': 'Despacho total Atención Abierta',
+        'despacho_urgencia': 'Despacho total Urgencia',
+        'beneficiarios': 'Beneficiarios',
+        'campana_invierno': 'Campaña de invierno',
+        'cambio_metodo': 'Cambio de método',
+    }
+    orden_adicionales = [
+        'gestantes', 'post_parto', 'pueblos_originarios', 'pueblos_no_originarios',
+        'migrantes', 'mejor_ninez', 'sename', 'identidad_trans_masculino',
+        'identidad_no_binario', 'personas_discapacidad', 'espacios_amigables',
+        'despacho_cerrada', 'despacho_abierta', 'despacho_urgencia',
+        'beneficiarios', 'campana_invierno', 'cambio_metodo',
+    ]
+    claves_presentes = {
+        key
+        for fila in filas
+        for key in fila['adicionales']
+    }
+    columnas_adicionales = [
+        {'key': key, 'label': etiquetas_adicionales[key]}
+        for key in orden_adicionales
+        if key in claves_presentes
+    ]
+    for fila in filas:
+        fila['valores_adicionales'] = [
+            fila['adicionales'].get(columna['key'], '0')
+            for columna in columnas_adicionales
+        ]
+    con_actividad = any(fila_t.get('resultado') for fila_t in tabla['filas'])
+    con_demograficos = (
+        any(fila_t.get('tiene_origen') for fila_t in tabla['filas'])
+        or bool(claves_presentes.intersection({'pueblos_originarios', 'migrantes'}))
+    )
+    if con_actividad:
+        conteos_actividad = {}
+        for fila in filas:
+            actividad = fila.get('actividad') or ''
+            conteos_actividad[actividad] = conteos_actividad.get(actividad, 0) + 1
+        actividad_anterior = None
+        for fila in filas:
+            actividad = fila.get('actividad') or ''
+            if actividad != actividad_anterior:
+                fila['mostrar_actividad'] = True
+                fila['actividad_rowspan'] = conteos_actividad[actividad]
+                actividad_anterior = actividad
+            else:
+                fila['mostrar_actividad'] = False
+                fila['actividad_rowspan'] = 1
     return {
         'universo': universo,
         'rangos': rangos,
         'rangos_info': [{'nombre': r, 'doble': r not in simples} for r in rangos],
         'filas': filas,
+        'total_en_tabla': True,
+        'sin_total': False,
         'sin_sexo': sin_sexo,
-        'con_actividad': any(fila_t.get('resultado') for fila_t in tabla['filas']),
+        'con_actividad': con_actividad,
+        'con_demograficos': con_demograficos,
+        'columnas_adicionales': columnas_adicionales,
     }
 
 
-def _matriz_rem_a06(tabla):
+def _universo_a01(tabla):
+    """Resume los totales por sexo de una tabla A01 con el formato A02."""
+    hombres = _sumar_valores([
+        fila.get('masculino_total') for fila in tabla.get('filas', [])
+    ])
+    mujeres = _sumar_valores([
+        fila.get('femenino_total') for fila in tabla.get('filas', [])
+    ])
+    ambos = _sumar_valores([
+        fila.get('total') for fila in tabla.get('filas', [])
+    ])
+    return {
+        'ambos': ambos,
+        'hombres': hombres,
+        'mujeres': mujeres,
+        'con_origen': False,
+        'con_a04': False,
+    }
+
+
+def _matriz_rem_a01_seccion_a(tabla):
+    """Matriz de la sección A: profesional, Total y rangos simples sin columnas por sexo."""
+    filas_origen = tabla.get('filas', [])
+    rangos = list(dict.fromkeys(
+        fila.get('rango_etario')
+        for fila in filas_origen
+        if fila.get('rango_etario') and fila.get('rango_etario') != 'Sin desglose etario'
+    ))
+    grupos = {}
+    for fila in filas_origen:
+        tipo = str(fila.get('tipo_control') or '').strip()
+        profesional = str(fila.get('profesional') or '').strip()
+        if not tipo or tipo.upper() == 'TOTAL' or tipo.replace('.', '', 1).isdigit():
+            continue
+        clave = (tipo, profesional)
+        grupo = grupos.setdefault(clave, {
+            'tipo_control': tipo,
+            'profesional': profesional or '0',
+            'total': fila.get('total') or '0',
+            'rangos': {},
+        })
+        grupo['total'] = fila.get('total') or grupo['total']
+        rango = fila.get('rango_etario')
+        if rango:
+            grupo['rangos'][rango] = (
+                fila.get('total_rango')
+                or fila.get('total')
+                or '0'
+            )
+
+    filas = []
+    for grupo in grupos.values():
+        filas.append({
+            'tipo_control': grupo['tipo_control'],
+            'profesional': grupo['profesional'],
+            'total': grupo['total'],
+            'valores_rangos': [
+                (grupo['rangos'].get(rango, '0'),)
+                for rango in rangos
+            ],
+        })
+
+    conteos_por_tipo = {}
+    for fila in filas:
+        conteos_por_tipo[fila['tipo_control']] = (
+            conteos_por_tipo.get(fila['tipo_control'], 0) + 1
+        )
+    tipo_anterior = None
+    for fila in filas:
+        if fila['tipo_control'] != tipo_anterior:
+            fila['mostrar_tipo_control'] = True
+            fila['tipo_control_rowspan'] = conteos_por_tipo[fila['tipo_control']]
+            tipo_anterior = fila['tipo_control']
+        else:
+            fila['mostrar_tipo_control'] = False
+            fila['tipo_control_rowspan'] = 1
+
+    return {
+        'rangos': rangos,
+        'rangos_info': [{'nombre': rango, 'doble': False} for rango in rangos],
+        'filas': filas,
+        'total_en_tabla': True,
+        'sin_total': False,
+        'sin_sexo': True,
+        'con_profesional': True,
+    }
+
+
+def _matriz_rem_a01_seccion_b(tabla):
+    """Matriz de la sección B: profesionales anidados y datos totales, etarios y adicionales."""
+    filas_origen = tabla.get('filas', [])
+    rangos = list(dict.fromkeys(
+        fila.get('rango_etario')
+        for fila in filas_origen
+        if fila.get('rango_etario') and fila.get('rango_etario') != 'Sin desglose etario'
+    ))
+    adicionales = {
+        (str(fila.get('tipo_control') or '').strip(), str(fila.get('profesional') or '').strip()):
+        fila
+        for fila in tabla.get('filas_adicionales', [])
+    }
+    grupos = {}
+    for fila in filas_origen:
+        tipo = str(fila.get('tipo_control') or '').strip()
+        profesional = str(fila.get('profesional') or '').strip()
+        if not tipo or tipo.upper() == 'TOTAL' or tipo.replace('.', '', 1).isdigit():
+            continue
+        clave = (tipo, profesional)
+        grupo = grupos.setdefault(clave, {
+            'tipo_control': tipo,
+            'profesional': profesional or '0',
+            'total': fila.get('total') or '0',
+            'hombres': '0',
+            'mujeres': '0',
+            'rangos': {},
+        })
+        grupo['total'] = fila.get('total') or grupo['total']
+        fila_adicional = adicionales.get(clave)
+        if fila_adicional:
+            grupo['hombres'] = fila_adicional.get('masculino_total') or '0'
+            grupo['mujeres'] = fila_adicional.get('femenino_total') or '0'
+            grupo['adicionales'] = {
+                'control_padre_menor_1': fila_adicional.get('control_padre_34') or '0',
+                'control_padre_1_a_3': fila_adicional.get('control_padre_35') or '0',
+                'sename': fila_adicional.get('sename') or '0',
+                'mejor_ninez': fila_adicional.get('mejor_ninez') or '0',
+                'pueblos_originarios': fila_adicional.get('pueblos_originarios') or '0',
+                'migrantes': fila_adicional.get('migrantes') or '0',
+            }
+        grupo['rangos'][fila.get('rango_etario')] = (
+            fila.get('total_rango') or '0'
+        )
+
+    filas = []
+    for grupo in grupos.values():
+        filas.append({
+            'tipo_control': grupo['tipo_control'],
+            'profesional': grupo['profesional'],
+            'total': grupo['total'],
+            'hombres': grupo['hombres'],
+            'mujeres': grupo['mujeres'],
+            'valores_rangos': [
+                (grupo['rangos'].get(rango, '0'),)
+                for rango in rangos
+            ],
+            'adicionales': grupo.get('adicionales', {
+                'control_padre_menor_1': '0',
+                'control_padre_1_a_3': '0',
+                'sename': '0',
+                'mejor_ninez': '0',
+                'pueblos_originarios': '0',
+                'migrantes': '0',
+            }),
+        })
+
+    conteos_por_tipo = {}
+    for fila in filas:
+        conteos_por_tipo[fila['tipo_control']] = (
+            conteos_por_tipo.get(fila['tipo_control'], 0) + 1
+        )
+    tipo_anterior = None
+    for fila in filas:
+        if fila['tipo_control'] != tipo_anterior:
+            fila['mostrar_tipo_control'] = True
+            fila['tipo_control_rowspan'] = conteos_por_tipo[fila['tipo_control']]
+            tipo_anterior = fila['tipo_control']
+        else:
+            fila['mostrar_tipo_control'] = False
+            fila['tipo_control_rowspan'] = 1
+
+    return {
+        'rangos': rangos,
+        'rangos_info': [{'nombre': rango, 'doble': False} for rango in rangos],
+        'filas': filas,
+    }
+
+
+def _matriz_rem_a01_seccion_c(tabla):
+    """Matriz de la sección C: tipos de control con profesionales anidados y rangos por sexo."""
+    filas_origen = tabla.get('filas', [])
+    rangos = list(dict.fromkeys(
+        fila.get('rango_etario')
+        for fila in filas_origen
+        if fila.get('rango_etario') and fila.get('rango_etario') != 'Sin desglose etario'
+    ))
+    adicionales = {
+        (str(fila.get('tipo_control') or '').strip(), str(fila.get('profesional') or '').strip()):
+        fila
+        for fila in tabla.get('filas_adicionales', [])
+    }
+    grupos = {}
+    for fila in filas_origen:
+        tipo = str(fila.get('tipo_control') or '').strip()
+        profesional = str(fila.get('profesional') or '').strip()
+        if not tipo or tipo.upper() == 'TOTAL' or tipo.replace('.', '', 1).isdigit():
+            continue
+        clave = (tipo, profesional)
+        grupo = grupos.setdefault(clave, {
+            'tipo_control': tipo,
+            'profesional': profesional or '0',
+            'total': fila.get('total') or '0',
+            'hombres': '0',
+            'mujeres': '0',
+            'rangos': {},
+        })
+        grupo['total'] = fila.get('total') or grupo['total']
+        fila_adicional = adicionales.get(clave)
+        if fila_adicional:
+            grupo['hombres'] = fila_adicional.get('masculino_total') or '0'
+            grupo['mujeres'] = fila_adicional.get('femenino_total') or '0'
+            grupo['adicionales'] = {
+                'pueblos_originarios': fila_adicional.get('pueblos_originarios') or '0',
+                'migrantes': fila_adicional.get('migrantes') or '0',
+                'extension_horaria_praps': fila_adicional.get('extension_horaria_praps') or '0',
+            }
+        grupo['rangos'][fila.get('rango_etario')] = (
+            fila.get('masculino_rango') or '0',
+            fila.get('femenino_rango') or '0',
+        )
+
+    filas = []
+    for grupo in grupos.values():
+        filas.append({
+            'tipo_control': grupo['tipo_control'],
+            'profesional': grupo['profesional'],
+            'total': grupo['total'],
+            'hombres': grupo['hombres'],
+            'mujeres': grupo['mujeres'],
+            'valores_rangos': [
+                grupo['rangos'].get(rango, ('0', '0'))
+                for rango in rangos
+            ],
+            'adicionales': grupo.get('adicionales', {
+                'pueblos_originarios': '0',
+                'migrantes': '0',
+                'extension_horaria_praps': '0',
+            }),
+        })
+
+    conteos_por_tipo = {}
+    for fila in filas:
+        conteos_por_tipo[fila['tipo_control']] = (
+            conteos_por_tipo.get(fila['tipo_control'], 0) + 1
+        )
+    tipo_anterior = None
+    for fila in filas:
+        if fila['tipo_control'] != tipo_anterior:
+            fila['mostrar_tipo_control'] = True
+            fila['tipo_control_rowspan'] = conteos_por_tipo[fila['tipo_control']]
+            tipo_anterior = fila['tipo_control']
+        else:
+            fila['mostrar_tipo_control'] = False
+            fila['tipo_control_rowspan'] = 1
+
+    return {
+        'rangos': rangos,
+        'rangos_info': [{'nombre': rango, 'doble': True} for rango in rangos],
+        'filas': filas,
+    }
+
+
+def _matriz_rem_a01_seccion_d(tabla):
+    """Matriz de la sección D: lugar del control y rangos 10-14/15-19 por sexo."""
+    rangos = ['10 - 14 años', '15 - 19 años']
+    filas = []
+
+    for lugar in tabla.get('lugares_control', []):
+        rangos_lugar = {}
+        for rango_fila in lugar.get('filas', []):
+            rango = rango_fila.get('rango_etario')
+            rangos_lugar[rango] = {
+                'ambos': rango_fila.get('total_rango') or '0',
+                'masculino': rango_fila.get('masculino_rango') or '0',
+                'femenino': rango_fila.get('femenino_rango') or '0',
+            }
+        filas.append({
+            'lugar': lugar.get('nombre') or '0',
+            'es_total': False,
+            'rangos': {
+                rango: rangos_lugar.get(rango, {
+                    'ambos': '0',
+                    'masculino': '0',
+                    'femenino': '0',
+                })
+                for rango in rangos
+            },
+            'valores_rangos': [
+                (
+                    rangos_lugar.get(rango, {}).get('ambos', '0'),
+                    rangos_lugar.get(rango, {}).get('masculino', '0'),
+                    rangos_lugar.get(rango, {}).get('femenino', '0'),
+                )
+                for rango in rangos
+            ],
+            'adicionales': lugar.get('adicionales', {}),
+        })
+
+    total = tabla.get('total_control')
+    if total:
+        filas.append({
+            'lugar': 'TOTAL',
+            'es_total': True,
+            'rangos': {
+                rango: total.get('rangos', {}).get(rango, {
+                    'ambos': '0',
+                    'masculino': '0',
+                    'femenino': '0',
+                })
+                for rango in rangos
+            },
+            'valores_rangos': [
+                (
+                    total.get('rangos', {}).get(rango, {}).get('ambos', '0'),
+                    total.get('rangos', {}).get(rango, {}).get('masculino', '0'),
+                    total.get('rangos', {}).get(rango, {}).get('femenino', '0'),
+                )
+                for rango in rangos
+            ],
+            'adicionales': total.get('adicionales', {}),
+        })
+
+    columnas_adicionales = list(tabla.get('columnas_adicionales', []))
+    return {
+        'rangos': rangos,
+        'rangos_info': [{'nombre': rango, 'ambos': True} for rango in rangos],
+        'filas': filas,
+        'columnas_adicionales': columnas_adicionales,
+    }
+
+
+def _matriz_rem_a01_seccion_f(tabla):
+    """Matriz de la sección F: riesgo G1-G3 con rangos y sexo desglosado."""
+    filas_origen = tabla.get('filas', [])
+    rangos = list(dict.fromkeys(
+        fila.get('rango_etario')
+        for fila in filas_origen
+        if fila.get('rango_etario') and fila.get('rango_etario') != 'Sin desglose etario'
+    ))
+    adicionales = {
+        str(fila.get('tipo_control') or '').strip(): fila
+        for fila in tabla.get('filas_adicionales', [])
+    }
+    grupos = {}
+    for fila in filas_origen:
+        tipo = str(fila.get('tipo_control') or '').strip()
+        if not tipo or tipo.upper() == 'TOTAL':
+            continue
+        grupo = grupos.setdefault(tipo, {
+            'tipo_control': tipo,
+            'total': fila.get('total') or '0',
+            'hombres': fila.get('masculino_total') or '0',
+            'mujeres': fila.get('femenino_total') or '0',
+            'rangos': {},
+        })
+        grupo['total'] = fila.get('total') or grupo['total']
+        grupo['hombres'] = fila.get('masculino_total') or grupo['hombres']
+        grupo['mujeres'] = fila.get('femenino_total') or grupo['mujeres']
+        grupo['rangos'][fila.get('rango_etario')] = (
+            fila.get('masculino_rango') or '0',
+            fila.get('femenino_rango') or '0',
+        )
+
+    filas = []
+    for tipo, grupo in grupos.items():
+        fila_adicional = adicionales.get(tipo, {})
+        filas.append({
+            'tipo_control': tipo,
+            'total': grupo['total'],
+            'hombres': grupo['hombres'],
+            'mujeres': grupo['mujeres'],
+            'valores_rangos': [
+                grupo['rangos'].get(rango, ('0', '0'))
+                for rango in rangos
+            ],
+            'pueblos_originarios': fila_adicional.get('pueblos_originarios') or '0',
+            'migrantes': fila_adicional.get('migrantes') or '0',
+        })
+
+    return {
+        'rangos': rangos,
+        'rangos_info': [{'nombre': rango, 'doble': True} for rango in rangos],
+        'filas': filas,
+    }
+
+
+def _matriz_rem_a06(tabla, titulo_seccion=''):
     """Agrupa A06 por actividad/profesional y despliega rangos en columnas, como REM-A03."""
     filas_origen = tabla.get('filas', [])
     rangos = list(dict.fromkeys(fila.get('rango_etario') for fila in filas_origen))
@@ -712,32 +1194,48 @@ def _matriz_rem_a06(tabla):
                 'mujeres_total': fila.get('femenino_total'),
                 'rangos': {},
                 'valores_adicionales': adicionales_por_grupo.get(
-                    clave, ['—'] * len(columnas_adicionales)
+                    clave, ['0'] * len(columnas_adicionales)
                 ),
             }
         if fila.get('tiene_desglose_sexo_etario'):
             valores = (
-                fila.get('masculino_rango') if fila.get('masculino_rango') is not None else '—',
-                fila.get('femenino_rango') if fila.get('femenino_rango') is not None else '—',
+                fila.get('masculino_rango') if fila.get('masculino_rango') is not None else '0',
+                fila.get('femenino_rango') if fila.get('femenino_rango') is not None else '0',
             )
         elif fila.get('sin_sexo') or fila.get('rango_simple'):
-            valores = (fila.get('total_rango') or '—',)
+            valores = (fila.get('total_rango') or '0',)
         else:
-            valores = ('—', '—')
+            valores = ('0', '0')
         grupos[clave]['rangos'][fila.get('rango_etario')] = valores
 
     filas = []
     for grupo in grupos.values():
+        actividad_normalizada = unicodedata.normalize(
+            'NFKD', str(grupo['actividad'])
+        ).upper().strip()
+        profesional_normalizado = unicodedata.normalize(
+            'NFKD', str(grupo['profesional'])
+        ).upper().strip()
+        if actividad_normalizada == 'TOTAL' or profesional_normalizado == 'TOTAL':
+            continue
         valores_rangos = [
-            grupo['rangos'].get(rango, ('—',) if rango in {
+            grupo['rangos'].get(rango, ('0',) if rango in {
                 fila.get('rango_etario') for fila in filas_origen
                 if fila.get('sin_sexo') or fila.get('rango_simple')
-            } else ('—', '—'))
+            } else ('0', '0'))
             for rango in rangos
         ]
+        actividad = grupo['actividad']
+        if actividad == 'Controles Salud Mental':
+            condicion = 'Controles Salud Mental'
+        elif actividad.startswith('Psicoterapia'):
+            condicion = 'Psicoterapia'
+        else:
+            condicion = actividad
         filas.append({
             'actividad': grupo['actividad'],
-            'profesional': grupo['profesional'] or '—',
+            'condicion': condicion,
+            'profesional': grupo['profesional'] or '0',
             'ambos': grupo['ambos'],
             'hombres': grupo['hombres_total'] if grupo['hombres_total'] is not None else _sumar_valores([
                 par[0] for par in valores_rangos if len(par) == 2
@@ -753,6 +1251,26 @@ def _matriz_rem_a06(tabla):
         fila.get('rango_etario') for fila in filas_origen
         if fila.get('sin_sexo') or fila.get('rango_simple')
     }
+    conteos_condicion = {}
+    for fila in filas:
+        condicion = fila['condicion']
+        conteos_condicion[condicion] = conteos_condicion.get(condicion, 0) + 1
+    condicion_anterior = None
+    for fila in filas:
+        if fila['condicion'] != condicion_anterior:
+            fila['mostrar_condicion'] = True
+            fila['condicion_rowspan'] = conteos_condicion[fila['condicion']]
+            condicion_anterior = fila['condicion']
+        else:
+            fila['mostrar_condicion'] = False
+            fila['condicion_rowspan'] = 1
+    titulo_normalizado = unicodedata.normalize('NFKD', str(titulo_seccion)).upper()
+    sin_subcondicion = (
+        'SECCIÓN F' in titulo_normalizado
+        or 'SECCIÓN G' in titulo_normalizado
+        or 'SECCION L' in titulo_normalizado
+    )
+    profesional_primario = 'SECCIÓN H' in titulo_normalizado or 'SECCIÓN K' in titulo_normalizado
     return {
         'rangos_info': [
             {'nombre': rango, 'doble': rango not in rangos_simples}
@@ -766,6 +1284,8 @@ def _matriz_rem_a06(tabla):
         'total_en_tabla': True,
         'sin_total': False,
         'sin_sexo': bool(rangos) and all(rango in rangos_simples for rango in rangos),
+        'sin_subcondicion': sin_subcondicion,
+        'profesional_primario': profesional_primario,
     }
 
 
@@ -783,9 +1303,9 @@ def _completar_totales_sexo_a06(tabla):
             fila.get('femenino_rango') for fila in filas
         ])
         for fila in filas:
-            if hombres != '—':
+            if hombres != '0':
                 fila['masculino_total'] = hombres
-            if mujeres != '—':
+            if mujeres != '0':
                 fila['femenino_total'] = mujeres
 
 
@@ -806,21 +1326,21 @@ def _matriz_rem_a07(tabla):
                 'actividad': clave[0],
                 'total': fila.get('total') or '0',
                 'rangos': {},
-                'valores_adicionales': extras.get(clave, ['—'] * len(columnas)),
+                'valores_adicionales': extras.get(clave, ['0'] * len(columnas)),
             }
-        grupos[clave]['rangos'][fila.get('rango_etario')] = fila.get('total_rango') or '—'
+        grupos[clave]['rangos'][fila.get('rango_etario')] = fila.get('total_rango') or '0'
 
     filas = []
     for grupo in grupos.values():
         valores = grupo['valores_adicionales']
         filas.append({
-            'actividad': grupo['actividad'] or '—',
+            'actividad': grupo['actividad'] or '0',
             'total': grupo['total'],
             'valores_rangos': [
-                grupo['rangos'].get(rango['nombre'], '—') for rango in rangos_info
+                grupo['rangos'].get(rango['nombre'], '0') for rango in rangos_info
             ],
-            'hombres': valores[0] if len(valores) > 0 else '—',
-            'mujeres': valores[1] if len(valores) > 1 else '—',
+            'hombres': valores[0] if len(valores) > 0 else '0',
+            'mujeres': valores[1] if len(valores) > 1 else '0',
             'valores_adicionales': valores[2:],
         })
     return {
@@ -866,30 +1386,30 @@ def _matriz_etaria_horizontal(tabla, mostrar_totales_sexo=True):
                 'mujeres_total': fila.get('femenino_total'),
                 'rangos': {},
                 'valores_adicionales': adicionales_por_grupo.get(
-                    clave, ['—'] * len(columnas_adicionales)
+                    clave, ['0'] * len(columnas_adicionales)
                 ),
             }
         if fila.get('tiene_desglose_sexo_etario'):
             valores = (
-                fila.get('masculino_rango') or '—',
-                fila.get('femenino_rango') or '—',
+                fila.get('masculino_rango') or '0',
+                fila.get('femenino_rango') or '0',
             )
         else:
-            valores = (fila.get('total_rango') or '—',)
+            valores = (fila.get('total_rango') or '0',)
         grupos[clave]['rangos'][fila.get('rango_etario')] = valores
 
     filas = []
     for grupo in grupos.values():
         valores_rangos = [
-            grupo['rangos'].get(rango, ('—',) if rango in rangos_simples else ('—', '—'))
+            grupo['rangos'].get(rango, ('0',) if rango in rangos_simples else ('0', '0'))
             for rango in rangos
         ]
         filas.append({
-            'actividad': grupo['actividad'] or '—',
-            'profesional': grupo['profesional'] or '—',
+            'actividad': grupo['actividad'] or '0',
+            'profesional': grupo['profesional'] or '0',
             'total': grupo['total'],
-            'hombres': grupo['hombres_total'] if grupo['hombres_total'] is not None else '—',
-            'mujeres': grupo['mujeres_total'] if grupo['mujeres_total'] is not None else '—',
+            'hombres': grupo['hombres_total'] if grupo['hombres_total'] is not None else '0',
+            'mujeres': grupo['mujeres_total'] if grupo['mujeres_total'] is not None else '0',
             'valores_rangos': valores_rangos,
             'valores_adicionales': grupo['valores_adicionales'],
         })
@@ -941,7 +1461,7 @@ def _matriz_tabular_rem(tabla):
             else None
         )
         filas.append({
-            'actividad': fila.get('tipo_control', '—'),
+            'actividad': fila.get('tipo_control', '0'),
             'valores': (
                 adicional.get('valores_columnas', []) if adicional else
                 valores_por_tipo.get(fila.get('tipo_control', '').strip(), [])
@@ -965,17 +1485,17 @@ def _matriz_rem_a11(tabla):
         if clave not in grupos:
             grupos[clave] = {
                 'actividad': clave[0],
-                'totales': (fila.get('procesados_total') or '—', fila.get('reactivos_total') or '—'),
+                'totales': (fila.get('procesados_total') or '0', fila.get('reactivos_total') or '0'),
                 'rangos': {},
-                'valores_adicionales': extras.get(clave, ['—'] * len(columnas)),
+                'valores_adicionales': extras.get(clave, ['0'] * len(columnas)),
             }
         grupos[clave]['rangos'][fila.get('rango_etario')] = (
-            fila.get('procesados_rango') or '—', fila.get('reactivos_rango') or '—'
+            fila.get('procesados_rango') or '0', fila.get('reactivos_rango') or '0'
         )
     filas = [{
-        'actividad': grupo['actividad'] or '—',
+        'actividad': grupo['actividad'] or '0',
         'totales': grupo['totales'],
-        'valores_rangos': [grupo['rangos'].get(rango, ('—', '—')) for rango in rangos],
+        'valores_rangos': [grupo['rangos'].get(rango, ('0', '0')) for rango in rangos],
         'valores_adicionales': grupo['valores_adicionales'],
     } for grupo in grupos.values()]
     grupos_extra = []
@@ -990,7 +1510,7 @@ def _matriz_rem_a11(tabla):
         'rangos_info': [{'nombre': rango} for rango in rangos],
         'grupos_adicionales': grupos_extra,
         'filas': filas,
-        'totales': filas[0]['totales'] if filas else ('—', '—'),
+        'totales': filas[0]['totales'] if filas else ('0', '0'),
     }
 
 
@@ -1127,10 +1647,7 @@ def rem_analisis_view(request):
                         if re.match(r'^SECCI[ÓO]N\s+U\b', seccion['titulo'].upper()):
                             tabla['matriz_a02'] = None
                             continue
-                        matriz = _matriz_a02(
-                            tabla,
-                            _universo_a04(tabla, seccion['titulo'], archivo),
-                        )
+                        matriz = _matriz_a02(tabla, None)
                         if re.match(r'^SECCI[ÓO]N\s+E\b', seccion['titulo'].upper()):
                             matriz['sin_total'] = False
                             matriz['sin_sexo'] = True
@@ -1141,6 +1658,12 @@ def rem_analisis_view(request):
             elif re.match(r'^A05(?:$|[^0-9])', str(hoja_seleccionada).upper()):
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
+                        if tabla.get('es_seccion_q') or tabla.get('es_seccion_r') or tabla.get('es_seccion_qx') or tabla.get('es_seccion_v') or tabla.get('es_seccion_w') or tabla.get('es_seccion_x'):
+                            tabla['matriz_a02'] = None
+                            continue
+                        if re.match(r'^SECCI[ÓO]N\s+[VWX]\b', seccion['titulo'].upper()):
+                            tabla['matriz_a02'] = None
+                            continue
                         if tabla.get('es_seccion_a05'):
                             tabla['matriz_a02'] = None
                         if tabla.get('es_seccion_b05'):
@@ -1200,9 +1723,38 @@ def rem_analisis_view(request):
                 )
                 seccion_rangos[seccion['titulo']] = rangos_filtrados
                 tipos_seccion = list(dict.fromkeys(
-                    fila['tipo_control']
+                    tipo
                     for tabla in seccion['tablas']
-                    for fila in tabla['filas']
+                    for tipo in (
+                        [
+                            fila['tipo_control']
+                            for fila in tabla['filas']
+                        ]
+                        + [
+                            fila['tipo_control']
+                            for fila in tabla.get('filas_qx', [])
+                        ]
+                        + [
+                            fila['nombre']
+                            for fila in tabla.get('filas_v', [])
+                        ]
+                        + [
+                            fila['tipo_control']
+                            for fila in tabla.get('filas_w', [])
+                        ]
+                        + [
+                            fila['tipo_control']
+                            for fila in tabla.get('filas_x', [])
+                        ]
+                        + [
+                            fila['actividad']
+                            for fila in tabla.get('filas_a06_a3', [])
+                        ]
+                        + [
+                            fila['condicion']
+                            for fila in tabla.get('filas_a06_b1', [])
+                        ]
+                    )
                 ))
                 secciones_disponibles.append({
                     'titulo': seccion['titulo'],
@@ -1257,6 +1809,8 @@ def rem_analisis_view(request):
                 if seccion_seleccionada and seccion['titulo'] != seccion_seleccionada:
                     continue
                 for tabla in seccion['tablas']:
+                    if tabla.get('es_seccion_a07_e') or tabla.get('es_seccion_a07_f'):
+                        continue
                     tabla['filas'] = [
                         fila for fila in tabla['filas']
                         if (not tipo_control_seleccionado or fila['tipo_control'] == tipo_control_seleccionado)
@@ -1273,7 +1827,7 @@ def rem_analisis_view(request):
                                     (
                                         Decimal(fila['valores'][index])
                                         for fila in tabla['filas']
-                                        if fila['valores'][index] not in (None, '—')
+                                        if fila['valores'][index] not in (None, '0')
                                     ),
                                     Decimal('0'),
                                 ).normalize(),
@@ -1320,22 +1874,103 @@ def rem_analisis_view(request):
                                 (
                                     Decimal(fila[field])
                                     for fila in lugar['filas']
-                                    if fila.get(field) not in (None, '—')
+                                    if fila.get(field) not in (None, '0')
                                 ),
                                 Decimal('0'),
                             )
                             lugar[key] = format(total_lugar.normalize(), 'f')
                 seccion['tablas'] = [
-                    tabla for tabla in seccion['tablas'] if tabla['filas']
+                    tabla for tabla in seccion['tablas']
+                    if tabla['filas']
+                    or tabla.get('es_seccion_a03_a5')
+                    or tabla.get('es_seccion_q')
+                    or tabla.get('es_seccion_r')
+                    or tabla.get('es_seccion_qx')
+                    or tabla.get('es_seccion_v')
+                    or tabla.get('es_seccion_w')
+                    or tabla.get('es_seccion_x')
+                    or tabla.get('es_seccion_a06_a3')
+                    or tabla.get('es_seccion_a06_a1')
+                    or tabla.get('es_seccion_a06_b1')
+                    or tabla.get('es_seccion_a06_a2')
+                    or tabla.get('es_seccion_a06_b3')
+                    or tabla.get('es_seccion_a06_b4')
+                    or tabla.get('es_seccion_a06_c1')
+                    or tabla.get('es_seccion_a06_c2')
+                    or tabla.get('es_seccion_a06_c3')
+                    or tabla.get('es_seccion_a06_d')
+                    or tabla.get('es_seccion_a06_e')
+                    or tabla.get('es_seccion_a06_i')
+                    or tabla.get('es_seccion_a06_j')
+                    or tabla.get('es_seccion_a06_k')
+                    or tabla.get('es_seccion_a06_h')
+                    or tabla.get('es_seccion_a06_k1')
+                    or tabla.get('es_seccion_a06_l')
+                    or tabla.get('es_seccion_a07_a1')
+                    or tabla.get('es_seccion_a07_b')
+                    or tabla.get('es_seccion_a07_c')
+                    or tabla.get('es_seccion_a07_d')
+                    or tabla.get('es_seccion_a07_a1')
+                    or tabla.get('es_seccion_a07_b')
+                    or tabla.get('es_seccion_a07_c')
+                    or tabla.get('es_seccion_a07_d')
+                    or tabla.get('es_seccion_a06_h')
+                    or tabla.get('es_seccion_a06_k1')
+                    or tabla.get('es_seccion_a06_l')
+                    or tabla.get('es_seccion_a06_k1')
+                    or tabla.get('es_seccion_a06_l')
+                    or tabla.get('es_seccion_a06_k1')
+                    or tabla.get('es_seccion_a06_l')
+                    or tabla.get('es_seccion_a06_h')
+                    or tabla.get('es_seccion_a06_h')
+                    or tabla.get('es_seccion_a06_k')
+                    or tabla.get('es_seccion_a06_k')
+                    or tabla.get('es_seccion_a06_i')
+                    or tabla.get('es_seccion_a06_j')
+                    or tabla.get('es_seccion_a06_i')
+                    or tabla.get('es_seccion_a06_j')
+                    or tabla.get('es_seccion_a06_e')
+                    or tabla.get('es_seccion_a06_e')
+                    or tabla.get('es_seccion_a06_e')
+                    or tabla.get('es_seccion_a06_d')
+                    or tabla.get('es_seccion_a06_d')
+                    or tabla.get('es_seccion_a06_c1')
+                    or tabla.get('es_seccion_a06_c2')
+                    or tabla.get('es_seccion_a06_c3')
+                    or tabla.get('es_seccion_a06_b4')
                 ]
             if hoja_seleccionada == 'A06':
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
-                        tabla['matriz_a06'] = _matriz_rem_a06(tabla)
+                        if (
+                            tabla.get('es_seccion_a06_a1')
+                            or
+                            tabla.get('es_seccion_a06_a2')
+                            or tabla.get('es_seccion_a06_b1')
+                            or tabla.get('es_seccion_a06_a3')
+                            or tabla.get('es_seccion_a06_b3')
+                            or tabla.get('es_seccion_a06_b4')
+                            or tabla.get('es_seccion_a06_c1')
+                            or tabla.get('es_seccion_a06_c2')
+                            or tabla.get('es_seccion_a06_c3')
+                            or tabla.get('es_seccion_a06_d')
+                            or tabla.get('es_seccion_a06_e')
+                            or tabla.get('es_seccion_a06_h')
+                            or tabla.get('es_seccion_a06_i')
+                            or tabla.get('es_seccion_a06_j')
+                            or tabla.get('es_seccion_a06_k')
+                            or tabla.get('es_seccion_a06_k1')
+                            or tabla.get('es_seccion_a06_l')
+                        ):
+                            tabla['matriz_a06'] = None
+                        else:
+                            tabla['matriz_a06'] = _matriz_rem_a06(tabla, seccion['titulo'])
             if hoja_seleccionada == 'A07':
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
-                        if tabla.get('es_rem_a07'):
+                        if tabla.get('es_seccion_a07_a1') or tabla.get('es_seccion_a07_b') or tabla.get('es_seccion_a07_c') or tabla.get('es_seccion_a07_d') or tabla.get('es_seccion_a07_e') or tabla.get('es_seccion_a07_f'):
+                            tabla['matriz_a07'] = None
+                        elif tabla.get('es_rem_a07'):
                             tabla['matriz_a07'] = _matriz_rem_a07(tabla)
             if hoja_seleccionada == 'A08':
                 for seccion in detalle['secciones']:
@@ -1391,7 +2026,8 @@ def rem_analisis_view(request):
                 ]
             else:
                 detalle['secciones'] = [
-                    seccion for seccion in detalle['secciones'] if seccion['tablas']
+                    seccion for seccion in detalle['secciones']
+                    if (hoja_seleccionada == 'A07') or seccion['tablas']
                 ]
 
             for seccion in detalle['secciones']:
@@ -1437,7 +2073,7 @@ def rem_analisis_view(request):
                             grupos_control.append(grupo)
                         grupo = grupos_por_tipo[tipo_control]
                         grupo['filas'].append(fila)
-                        nombre_profesional = fila.get('profesional') or '—'
+                        nombre_profesional = fila.get('profesional') or '0'
                         if (
                             nombre_profesional not in grupo['totales_sexo_por_profesional']
                             and (
@@ -1471,7 +2107,7 @@ def rem_analisis_view(request):
                     for grupo in tabla['grupos_control']:
                         total = grupo.get('total_rango_suma')
                         grupo['total_rango_suma'] = (
-                            format(total.normalize(), 'f') if total is not None else '—'
+                            format(total.normalize(), 'f') if total is not None else '0'
                         )
                         grupo['totales_sexo_por_profesional'] = list(
                             grupo['totales_sexo_por_profesional'].values()
@@ -1516,7 +2152,7 @@ def rem_analisis_view(request):
                             for fila in grupo['filas_adicionales']
                         }
                         for fila in grupo['filas']:
-                            nombre = fila['profesional'] or '—'
+                            nombre = fila['profesional'] or '0'
                             if nombre not in profesionales_por_nombre:
                                 profesional = {
                                     'nombre': nombre,
@@ -1534,46 +2170,101 @@ def rem_analisis_view(request):
                         tabla['matriz_a02'] = _matriz_a02(
                             tabla, tabla.get('universo_a02', universo_a02)
                         )
-            elif hoja_seleccionada == 'A03':
+            elif hoja_seleccionada == 'A01':
                 for seccion in detalle['secciones']:
-                    codigo = re.match(r'SECCI[ÓO]N\s+([A-Z](?:\.\d+)*)\s*:', seccion['titulo'].upper())
-                    if not codigo or codigo.group(1) not in SECCIONES_A03:
+                    for tabla in seccion['tablas']:
+                        if re.match(
+                            r'^SECCI[ÓO]N\s+A\b',
+                            unicodedata.normalize('NFKC', seccion['titulo']).upper(),
+                        ):
+                            tabla['matriz_a01'] = _matriz_rem_a01_seccion_a(tabla)
+                        elif re.match(
+                            r'^SECCI[ÓO]N\s+B\b',
+                            unicodedata.normalize('NFKC', seccion['titulo']).upper(),
+                        ):
+                            tabla['matriz_a01_b'] = _matriz_rem_a01_seccion_b(tabla)
+                        elif re.match(
+                            r'^SECCI[ÓO]N\s+C\b',
+                            unicodedata.normalize('NFKC', seccion['titulo']).upper(),
+                        ):
+                            tabla['matriz_a01_c'] = _matriz_rem_a01_seccion_c(tabla)
+                        elif re.match(
+                            r'^SECCI[ÓO]N\s+D\b',
+                            unicodedata.normalize('NFKC', seccion['titulo']).upper(),
+                        ):
+                            tabla['matriz_a01_d'] = _matriz_rem_a01_seccion_d(tabla)
+                        elif re.match(
+                            r'^SECCI[ÓO]N\s+E\b',
+                            unicodedata.normalize('NFKC', seccion['titulo']).upper(),
+                        ):
+                            continue
+                        elif re.match(
+                            r'^SECCI[ÓO]N\s+F\b',
+                            unicodedata.normalize('NFKC', seccion['titulo']).upper(),
+                        ):
+                            tabla['matriz_a01_f'] = _matriz_rem_a01_seccion_f(tabla)
+                        elif re.match(
+                            r'^SECCI[ÓO]N\s+G\b',
+                            unicodedata.normalize('NFKC', seccion['titulo']).upper(),
+                        ):
+                            continue
+                        elif re.match(
+                            r'^SECCI[ÓO]N\s+H\b',
+                            unicodedata.normalize('NFKC', seccion['titulo']).upper(),
+                        ):
+                            continue
+                        else:
+                            tabla['matriz_a02'] = _matriz_a02(
+                                tabla, _universo_a01(tabla)
+                            )
+            elif hoja_seleccionada == 'A03':
+                orden_a03 = {
+                    codigo: indice
+                    for indice, codigo in enumerate(
+                        ('A.1', 'A.2', 'A.3', 'A.4', 'A.5', 'A.6'),
+                        start=1,
+                    )
+                }
+                detalle['secciones'].sort(
+                    key=lambda seccion: next(
+                        (
+                            indice for codigo, indice in orden_a03.items()
+                            if re.search(rf'\b{re.escape(codigo)}\b', seccion['titulo'].upper())
+                        ),
+                        100,
+                    )
+                )
+                for seccion in detalle['secciones']:
+                    titulo_normalizado = unicodedata.normalize(
+                        'NFKC',
+                        seccion['titulo'],
+                    ).upper()
+                    codigo_match = re.search(
+                        r'\b([A-Z](?:\.\d+)*)\s*:',
+                        titulo_normalizado,
+                    )
+                    a05_match = re.search(
+                        r'\b(A\.[1-6])\b',
+                        titulo_normalizado,
+                    )
+                    codigo = (
+                        codigo_match.group(1)
+                        if codigo_match
+                        else a05_match.group(1) if a05_match else None
+                    )
+                    if not codigo or codigo not in SECCIONES_A03:
                         continue
                     for tabla in seccion['tablas']:
+                        if tabla.get('es_seccion_a03_a5'):
+                            tabla['matriz_a03_a5'] = {
+                                'filas': tabla.get('filas_a03_a5', []),
+                                'columnas': tabla.get('columnas_a03_a5', []),
+                            }
+                            tabla['matriz_a02'] = None
+                            continue
                         matriz = _matriz_a02(tabla, None)
                         matriz['sin_total'] = any(f.get('sin_total') for f in tabla['filas'])
-                        con_origen = any(f.get('tiene_origen') for f in tabla['filas'])
-                        if matriz['sin_total']:
-                            matriz['universo'] = {'con_origen': False}
-                        elif not codigo.group(1).startswith('A.'):
-                            fuente = next(
-                                (f for f in tabla['filas'] if f['tipo_control'].strip().upper() == 'TOTAL'),
-                                tabla['filas'][0] if tabla['filas'] else None,
-                            )
-                            matriz['universo'] = {
-                                'pueblos_originarios': fuente['pueblos_originarios'] if fuente else '—',
-                                'migrantes': fuente['migrantes'] if fuente else '—',
-                                'con_origen': con_origen,
-                            }
-                        elif matriz['filas']:
-                            titulo_seccion = seccion['titulo'].upper()
-                            if titulo_seccion.startswith(('SECCIÓN A.3', 'SECCIÓN A.6')):
-                                # Categorías excluyentes: el dato único es la suma de las filas.
-                                fuente = {
-                                    campo: _sumar_valores(
-                                        [f[campo] for f in matriz['filas']]
-                                    )
-                                    for campo in ('pueblos_originarios', 'migrantes')
-                                }
-                            elif titulo_seccion.startswith('SECCIÓN A.5'):
-                                fuente = matriz['filas'][-1]
-                            else:
-                                fuente = matriz['filas'][0]
-                            matriz['universo'] = {
-                                'pueblos_originarios': fuente['pueblos_originarios'],
-                                'migrantes': fuente['migrantes'],
-                                'con_origen': True,
-                            }
+                        matriz['universo'] = None
                         matriz['total_en_tabla'] = True
                         tabla['matriz_a02'] = matriz
 
@@ -1804,7 +2495,7 @@ def _total_seccion_control_rem(detalle, titulo_seccion, tipo_control):
         ]
         filas_con_total_etario = [
             fila for fila in filas_control
-            if fila.get('total_rango') not in (None, '', '—')
+            if fila.get('total_rango') not in (None, '', '0')
         ]
         if filas_con_total_etario:
             total += sum(
@@ -1813,7 +2504,7 @@ def _total_seccion_control_rem(detalle, titulo_seccion, tipo_control):
             )
         else:
             total += sum(
-                (Decimal(fila['total']) for fila in filas_control if fila.get('total') not in (None, '', '—')),
+                (Decimal(fila['total']) for fila in filas_control if fila.get('total') not in (None, '', '0')),
                 Decimal('0'),
             )
     return total
@@ -1981,7 +2672,13 @@ def _datos_avance_exportacion(request):
     secciones_disponibles = {
         item['titulo']
         for item in detalle['secciones']
-        if any(tabla['filas'] for tabla in item['tablas'])
+        if any(
+            tabla['filas']
+            or tabla.get('es_seccion_a06_a3')
+            or tabla.get('es_seccion_a06_b1')
+            or tabla.get('es_seccion_a06_a2')
+            for tabla in item['tablas']
+        )
     }
     if seccion and seccion not in secciones_disponibles:
         raise Http404("La sección seleccionada no existe en la hoja REM.")

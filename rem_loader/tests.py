@@ -609,6 +609,159 @@ class REMWorkbookAnalysisTests(TestCase):
         self.assertEqual(fila['migrantes'], '0')
         workbook.close()
 
+    def test_a05_section_v_keeps_four_parent_conditions_and_excel_totals(self):
+        workbook = Workbook()
+        hoja = workbook.active
+        hoja.title = 'A05'
+        hoja['A6'] = 'REM-A05'
+        hoja['A367'] = 'SECCIÓN V: INGRESOS Y EGRESOS DEL PROGRAMA'
+        hoja['A368'] = 'TIPO DE INGRESO O EGRESO'
+        hoja['B368'] = 'TOTAL'
+        hoja['A371'] = 'Ingresos persona con dependencia severa'
+        hoja['A372'] = 'Ingresos con Plan de Cuidado Integral'
+        hoja['B372'] = 0
+        hoja['C372'] = 0
+        hoja['D372'] = 0
+        hoja['A373'] = 'Ingresos con Plan de Cuidado Integral (no ingresados)'
+        hoja['B373'] = 7
+        hoja['C373'] = 4
+        hoja['D373'] = 3
+        hoja['G373'] = 1
+        hoja['I373'] = 2
+        hoja['A374'] = 'Ingreso Cuidador'
+        hoja['A376'] = 'Ingreso con Plan de Cuidado al cuidador'
+        hoja['B376'] = 7
+        hoja['C376'] = 3
+        hoja['D376'] = 4
+        hoja['A377'] = 'Egresos persona con dependencia'
+        hoja['A381'] = 'Egresos por fallecimiento'
+        hoja['B381'] = 4
+        hoja['C381'] = 1
+        hoja['D381'] = 3
+        hoja['A383'] = 'Egreso Cuidador'
+        hoja['A388'] = 'Egreso por fallecimiento cuidador'
+        hoja['B388'] = 4
+        hoja['C388'] = 1
+        hoja['D388'] = 3
+
+        detalle = parsear_hoja_rem(hoja)
+        tabla = next(
+            tabla
+            for seccion in detalle['secciones']
+            for tabla in seccion['tablas']
+            if tabla.get('es_seccion_v')
+        )
+
+        condiciones = [fila['tipo_control'] for fila in tabla['filas_v']]
+        self.assertIn('Ingresos persona con dependencia severa', condiciones)
+        self.assertIn('Ingreso Cuidador', condiciones)
+        self.assertIn('Egresos persona con dependencia', condiciones)
+        self.assertIn('Egreso Cuidador', condiciones)
+        ingreso = next(
+            fila for fila in tabla['filas_v']
+            if fila['nombre'].startswith('Ingresos con Plan de Cuidado Integral (no ingresados)')
+        )
+        self.assertEqual((ingreso['total'], ingreso['hombres'], ingreso['mujeres']), ('7', '4', '3'))
+        workbook.close()
+
+    def test_a05_section_w_separates_intersector_paig_and_intersex_ranges(self):
+        workbook = Workbook()
+        hoja = workbook.active
+        hoja.title = 'A05'
+        hoja['A6'] = 'REM-A05'
+        hoja['A390'] = 'SECCIÓN W: INGRESO Y EGRESO PROGRAMA ACOMPAÑAMIENTO'
+        hoja['A391'] = 'TIPO DE INGRESO O EGRESO'
+        hoja['A395'] = 'INGRESOS'
+        hoja['B395'] = 5
+        hoja['C395'] = 1
+        hoja['D395'] = 2
+        hoja['E395'] = 2
+        hoja['F395'] = 3
+        hoja['G395'] = 1
+        hoja['H395'] = 1
+        hoja['Q395'] = 4
+        hoja['R395'] = 6
+        hoja['A396'] = 'Ingresos con nivel de riesgo bajo'
+        hoja['B396'] = 2
+
+        detalle = parsear_hoja_rem(hoja)
+        tabla = next(
+            tabla
+            for seccion in detalle['secciones']
+            for tabla in seccion['tablas']
+            if tabla.get('es_seccion_w')
+        )
+
+        ingreso = next(fila for fila in tabla['filas_w'] if fila['tipo_control'] == 'INGRESOS')
+        self.assertEqual(ingreso['rango_3_9_hombres'], '1')
+        self.assertEqual(ingreso['rango_3_9_mujeres'], '2')
+        self.assertEqual(ingreso['rango_3_9_intersexual'], '2')
+        self.assertEqual(ingreso['rango_10_17_hombres'], '3')
+        self.assertEqual(ingreso['rango_10_17_mujeres'], '1')
+        self.assertEqual(ingreso['rango_10_17_intersexual'], '1')
+        self.assertEqual(ingreso['procedencia']['intersector'], '4')
+        self.assertEqual(ingreso['procedencia']['consulta_paig'], '6')
+        workbook.close()
+
+    def test_a06_a3_and_b1_keep_their_xlsm_format_and_order(self):
+        workbook = Workbook()
+        hoja = workbook.active
+        hoja.title = 'A06'
+        hoja['A6'] = 'REM-A06'
+        hoja['A33'] = 'SECCIÓN A.3: CONSULTORÍAS DE SALUD MENTAL OTORGADA POR EL NIVEL DE ESPECIALIDAD'
+        hoja['A34'] = 'ACTIVIDAD'
+        hoja['B34'] = 'TOTAL CONSULTORÍAS Y TELECONSULTORÍAS OTORGADAS'
+        hoja['C34'] = 'CONSULTORÍAS Y TELECONSULTORÍAS OTORGADAS'
+        hoja['E34'] = 'TOTAL N.º DE CASOS REVISADOS'
+        hoja['H34'] = 'Participantes'
+        hoja['A36'] = 'Consultorías de Salud Mental'
+        hoja['B36'] = 5
+        hoja['C36'] = 3
+        hoja['D36'] = 2
+        hoja['E36'] = 4
+        hoja['F36'] = 2
+        hoja['G36'] = 2
+        hoja['H36'] = 1
+        hoja['I36'] = 1
+        hoja['J36'] = 1
+        hoja['K36'] = 1
+        hoja['L36'] = 0
+        hoja['M36'] = 0
+        hoja['A39'] = 'SECCIÓN B.1: ACTIVIDADES GRUPALES'
+        hoja['A40'] = 'ACTIVIDAD'
+        hoja['B40'] = 'PROFESIONAL'
+        hoja['C40'] = 'TOTAL'
+        hoja['A41'] = 'Psicoterapia Grupal'
+        hoja['B41'] = 'Médico/a Psiquiatra'
+        hoja['C41'] = 3
+        hoja['B42'] = 'Psicólogo/a'
+        hoja['C42'] = 2
+        hoja['A43'] = 'Psicoterapia Familiar'
+        hoja['B43'] = 'Médico/a Psiquiatra'
+        hoja['C43'] = 4
+        hoja['B44'] = 'Psicólogo/a'
+        hoja['C44'] = 1
+        hoja['A45'] = 'SECCIÓN B.2: REHABILITACIÓN'
+
+        detalle = parsear_hoja_rem(hoja)
+        secciones = detalle['secciones']
+        a3 = next(s for s in secciones if s['titulo'].startswith('SECCIÓN A.3'))
+        b1 = next(s for s in secciones if s['titulo'].startswith('SECCIÓN B.1'))
+        b2 = next(s for s in secciones if s['titulo'].startswith('SECCIÓN B.2'))
+        fila_a3 = a3['tablas'][0]['filas_a06_a3'][0]
+        filas_b1 = b1['tablas'][0]['filas_a06_b1']
+
+        self.assertEqual(fila_a3['total_otorgadas'], '5')
+        self.assertEqual(fila_a3['infanto_adolescente'], '3')
+        self.assertEqual(fila_a3['adulto'], '2')
+        self.assertEqual(fila_a3['casos_revisados'], '4')
+        self.assertEqual(fila_a3['hombres'], '2')
+        self.assertEqual(fila_a3['mujeres'], '2')
+        self.assertEqual([fila['total'] for fila in filas_b1], ['3', '2', '4', '1'])
+        self.assertLess(secciones.index(a3), secciones.index(b1))
+        self.assertLess(secciones.index(b1), secciones.index(b2))
+        workbook.close()
+
     def test_a02_sections_c_and_d_show_their_own_sex_totals(self):
         self.user.perfil.rol = 'DIRECTORA'
         self.user.perfil.save()
@@ -1295,6 +1448,7 @@ class REMWorkbookAnalysisTests(TestCase):
         self.assertEqual(
             [column['label'] for column in table['columnas_g']],
             [
+                'TOTAL',
                 'Normales',
                 'Inadecuados',
                 'Atípicos',
@@ -1313,13 +1467,13 @@ class REMWorkbookAnalysisTests(TestCase):
                 for row in table['filas']
             ],
             [
-                ('Menor de 25 años', ['7', '0', '0', '1', '0', '0', '0', '0', '0', '0']),
-                ('25 a 29 años', ['11', '1', '1', '0', '0', '0', '1', '0', '0', '2']),
+                ('Menor de 25 años', ['8', '7', '0', '0', '1', '0', '0', '0', '0', '0', '0']),
+                ('25 a 29 años', ['13', '11', '1', '1', '0', '0', '0', '1', '0', '0', '2']),
             ],
         )
         self.assertEqual(
             table['totales_g'],
-            ['18', '1', '1', '1', '0', '1', '0', '0', '0', '2'],
+            ['21', '18', '1', '1', '1', '0', '1', '0', '0', '0', '2'],
         )
         html = response.content.decode()
         self.assertEqual(html.count('<th>Rango etario</th>'), 1)
@@ -1342,11 +1496,11 @@ class REMWorkbookAnalysisTests(TestCase):
         )
         self.assertEqual(
             filtered_table['totales_g'],
-            ['11', '1', '1', '0', '0', '0', '1', '0', '0', '2'],
+            ['13', '11', '1', '1', '0', '0', '0', '1', '0', '0', '2'],
         )
         for prefix, expected_values in (
-            ('G.1', ['3', '0', '0', '1', '0', '0', '0', '0', '0', '2']),
-            ('G.2', ['4', '1', '0', '0', '1', '0', '0', '0', '1', '3']),
+            ('G.1', ['3', '3', '0', '0', '1', '0', '0', '0', '0', '0', '2']),
+            ('G.2', ['4', '4', '1', '0', '0', '1', '0', '0', '0', '1', '3']),
         ):
             with self.subTest(section=prefix):
                 g_section_title = (
@@ -1411,35 +1565,35 @@ class REMWorkbookAnalysisTests(TestCase):
                 for group in table['grupos_columnas_h']
             ],
             [
-                ('VPH convencional', ['VPH (-)', 'VPH 16 (+)', 'VPH 18 (+)', 'VPH AR* (+)']),
-                ('VPH Autotoma', ['VPH (-)', 'VPH 16 (+)', 'VPH 18 (+)', 'VPH AR* (+)']),
+                ('Total examen VPH convencional', ['Total examen VPH convencional']),
+                ('Resultados de VPH convencional informados', ['VPH (-)', 'VPH 16 (+)', 'VPH 18 (+)', 'VPH AR* (+)']),
+                ('VPH informado en trans masculino', ['VPH informado en trans masculino']),
+                ('Total Examen Autotoma de VPH', ['Total Examen Autotoma de VPH']),
+                ('Resultados de autotoma de VPH informados', ['VPH (-)', 'VPH 16 (+)', 'VPH 18 (+)', 'VPH AR* (+)']),
+                ('VPH autotoma en trans masculino informados', ['VPH autotoma en trans masculino informados']),
+                ('Total exámenes tamizaje priorizado', ['Total exámenes tamizaje priorizado']),
             ],
         )
         self.assertEqual(
             [column['label'] for column in table['columnas_h_adicionales']],
-            [
-                'VPH informado en trans masculino',
-                'Total exámenes tamizaje priorizado',
-                'Total VPH autotoma en trans masculino',
-            ],
+            [],
         )
         self.assertEqual(
             [row['valores'] for row in table['filas']],
             [
-                ['3', '0', '0', '1', '0', '0', '1', '0', '1', '0', '0'],
-                ['0', '1', '0', '1', '1', '1', '0', '0', '2', '2', '1'],
+                ['4', '3', '0', '0', '1', '0', '0', '1', '0', '1', '0', '0', '0'],
+                ['2', '0', '1', '0', '1', '1', '0', '1', '0', '2', '0', '1', '2'],
             ],
         )
         self.assertEqual(
             table['totales_h'],
-            ['3', '1', '0', '2', '1', '1', '1', '0', '3', '2', '1'],
+            ['6', '3', '1', '0', '2', '3', '0', '1', '1', '0', '0', '1', '2'],
         )
         self.assertEqual(
             response.context['rangos_disponibles'],
             ['30 a 34 años', '35 a 39 años'],
         )
         self.assertContains(response, 'VPH convencional')
-        self.assertContains(response, 'VPH Autotoma')
         self.assertContains(response, 'VPH (-)')
         self.assertContains(response, 'Total exámenes tamizaje priorizado')
 
@@ -1474,13 +1628,13 @@ class REMWorkbookAnalysisTests(TestCase):
                 'H.1',
                 'SECCIÓN H.1 PROGRAMA DE CANCER DE CUELLO UTERINO: '
                 'VPH INFORMADOS, SEGÚN GRUPOS DE EDAD',
-                ['6', '4', '3', '1', '30', '7', '9', '11'],
+                ['30', '6', '4', '3', '1', '7', '9', '11'],
             ),
             (
                 'H.2',
                 'SECCIÓN H.2 PROGRAMA DE CANCER DE CUELLO UTERINO: '
                 'VPH INFORMADOS SEGÚN GRUPOS DE EDAD',
-                ['6', '1', '2', '3', '20', '4', '6', '8'],
+                ['20', '6', '1', '2', '3', '4', '6', '8'],
             ),
         )
         for subsection, section_title, expected_totals in subsections:
@@ -1504,26 +1658,24 @@ class REMWorkbookAnalysisTests(TestCase):
                         (group['label'], [column['label'] for column in group['columnas']])
                         for group in table['grupos_columnas_h']
                     ],
-                    [(
-                        'VPH informados',
-                        ['VPH (-)', 'VPH 16 (+)', 'VPH 18 (+)', 'VPH AR* (+)'],
-                    )],
+                    [
+                        ('Total de exámenes procesados', ['Total de exámenes procesados']),
+                        ('Resultados de VPH informados', ['VPH (-)', 'VPH 16 (+)', 'VPH 18 (+)', 'VPH AR* (+)']),
+                        ('VPH informados en trans masculino', ['VPH informados en trans masculino']),
+                        ('Examen VPH autotoma informado', ['Examen VPH autotoma informado']),
+                        ('Exámenes tamizaje priorizado', ['Exámenes tamizaje priorizado']),
+                    ],
                 )
                 self.assertEqual(
                     [column['label'] for column in table['columnas_h_adicionales']],
-                    [
-                        'Total de exámenes procesados',
-                        'Total VPH informados en trans masculino',
-                        'Total examen VPH autotoma informado',
-                        'Total de exámenes tamizaje priorizado',
-                    ],
+                    [],
                 )
                 self.assertEqual(
                     table['filas'][0]['valores'],
                     (
-                        ['4', '3', '2', '1', '20', '5', '6', '7']
+                        ['20', '4', '3', '2', '1', '5', '6', '7']
                         if subsection == 'H.1'
-                        else ['2', '1', '0', '1', '8', '3', '4', '5']
+                        else ['8', '2', '1', '0', '1', '3', '4', '5']
                     ),
                 )
                 self.assertEqual(table['totales_h'], expected_totals)

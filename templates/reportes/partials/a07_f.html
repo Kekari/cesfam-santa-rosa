@@ -1,0 +1,53 @@
+<div class="table-responsive">
+    <table class="custom-table" style="width: 100%; min-width: max-content;">
+        <thead>
+            <tr>
+                <th rowspan="2">TIPO ACTIVIDAD</th>
+                <th rowspan="2">Actividad / subactividad</th>
+                <th colspan="3" style="text-align: center;">TOTAL</th>
+                {% for rango in tabla.filas_a07_f.0.rangos %}
+                <th colspan="2" style="text-align: center;">{{ rango.rango_etario }}</th>
+                {% endfor %}
+                <th rowspan="2">N.º sesiones</th>
+                <th rowspan="2">Gestantes</th>
+                <th rowspan="2">Migrantes</th>
+                <th rowspan="2">Pueblos Originarios</th>
+                <th rowspan="2">SENAME</th>
+                <th rowspan="2">Protección especializada a la niñez y adolescencia</th>
+                <th colspan="2" style="text-align: center;">TRANS</th>
+            </tr>
+            <tr>
+                <th>Ambos Sexos</th><th>Hombres</th><th>Mujeres</th>
+                {% for rango in tabla.filas_a07_f.0.rangos %}
+                <th>Hombre</th><th>Mujer</th>
+                {% endfor %}
+                <th>Masculino</th><th>Femenino</th>
+            </tr>
+        </thead>
+        <tbody>
+            {% for fila in tabla.filas_a07_f %}
+            <tr>
+                {% if fila.mostrar_tipo %}
+                <td rowspan="{{ fila.tipo_rowspan }}" style="vertical-align: middle;">{{ fila.tipo_actividad }}</td>
+                {% endif %}
+                <td>{{ fila.subactividad }}</td>
+                <td style="text-align: center;">{{ fila.total }}</td>
+                <td style="text-align: center;">{{ fila.hombres }}</td>
+                <td style="text-align: center;">{{ fila.mujeres }}</td>
+                {% for rango in fila.rangos %}
+                <td style="text-align: center;">{{ rango.hombres }}</td>
+                <td style="text-align: center;">{{ rango.mujeres }}</td>
+                {% endfor %}
+                <td style="text-align: center;">{{ fila.sesiones }}</td>
+                <td style="text-align: center;">{{ fila.gestantes }}</td>
+                <td style="text-align: center;">{{ fila.migrantes }}</td>
+                <td style="text-align: center;">{{ fila.pueblos_originarios }}</td>
+                <td style="text-align: center;">{{ fila.sename }}</td>
+                <td style="text-align: center;">{{ fila.proteccion_ninez }}</td>
+                <td style="text-align: center;">{{ fila.trans_masculino }}</td>
+                <td style="text-align: center;">{{ fila.trans_femenino }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>
+</div>

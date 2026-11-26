@@ -17,7 +17,10 @@ from rem_loader.analysis import parsear_hoja_rem
 from reportes.views import (
     _completar_totales_sexo_a06, _matriz_rem_a06, _matriz_rem_a07,
     _matriz_etaria_horizontal, _matriz_tabular_rem,
-    _matriz_rem_a11,
+    _matriz_rem_a11, _matriz_a02, _universo_a01,
+    _matriz_rem_a01_seccion_a, _matriz_rem_a01_seccion_b,
+    _matriz_rem_a01_seccion_c, _matriz_rem_a01_seccion_d,
+    _matriz_rem_a01_seccion_f,
 )
 
 class SistemaCesfamTests(TestCase):
@@ -94,6 +97,364 @@ class SistemaCesfamTests(TestCase):
 
 
 class TablaREMUniformeTests(TestCase):
+    def test_matriz_a03_h_anida_resultados_de_evaluacion(self):
+        tabla = {
+            'filas': [
+                {
+                    'tipo_control': 'N° de escala de depresión GDS-15',
+                    'actividad': 'N° de escala de depresión GDS-15',
+                    'resultado': '',
+                    'total': '25',
+                    'rango_etario': '45 - 59 años',
+                    'masculino_rango': '10',
+                    'femenino_rango': '15',
+                },
+                {
+                    'tipo_control': 'Resultados de evaluación: Bajo riesgo',
+                    'actividad': 'Resultados de evaluación',
+                    'resultado': 'Bajo riesgo',
+                    'total': '25',
+                    'rango_etario': '45 - 59 años',
+                    'masculino_rango': '10',
+                    'femenino_rango': '15',
+                },
+                {
+                    'tipo_control': 'Resultados de evaluación: Riesgo medio',
+                    'actividad': 'Resultados de evaluación',
+                    'resultado': 'Riesgo medio',
+                    'total': '0',
+                    'rango_etario': '45 - 59 años',
+                    'masculino_rango': '0',
+                    'femenino_rango': '0',
+                },
+            ],
+        }
+
+        matriz = _matriz_a02(tabla, None)
+
+        self.assertEqual(matriz['filas'][-2]['actividad'], 'Resultados de evaluación')
+        self.assertEqual(matriz['filas'][-2]['resultado'], 'Bajo riesgo')
+        self.assertTrue(matriz['filas'][-2]['mostrar_actividad'])
+        self.assertEqual(matriz['filas'][-2]['actividad_rowspan'], 2)
+        self.assertFalse(matriz['filas'][-1]['mostrar_actividad'])
+
+    def test_matriz_a03_incluye_pueblos_y_migrantes_en_filas_principales(self):
+        tabla = {
+            'filas': [
+                {
+                    'tipo_control': 'Aplicación test de Desarrollo Psicomotor',
+                    'actividad': 'Aplicación test de Desarrollo Psicomotor',
+                    'resultado': '',
+                    'total': '49',
+                    'rango_etario': 'Menos de 7 meses',
+                    'masculino_rango': '0',
+                    'femenino_rango': '0',
+                    'pueblos_originarios': '0',
+                    'migrantes': '8',
+                    'tiene_origen': True,
+                },
+            ],
+        }
+
+        matriz = _matriz_a02(tabla, None)
+
+        self.assertTrue(matriz['con_demograficos'])
+        self.assertIsNone(matriz['universo'])
+        self.assertEqual(matriz['filas'][0]['pueblos_originarios'], '0')
+        self.assertEqual(matriz['filas'][0]['migrantes'], '8')
+
+    def test_matriz_a03_a1_anida_resultados_normal_y_alterado(self):
+        tabla = {
+            'filas': [
+                {
+                    'tipo_control': 'Aplicación Pauta Breve',
+                    'actividad': 'Aplicación Pauta Breve',
+                    'resultado': '',
+                    'total': '27',
+                    'rango_etario': 'Menos de 1 mes',
+                    'masculino_rango': '0',
+                    'femenino_rango': '0',
+                },
+                {
+                    'tipo_control': 'Resultados: Normal',
+                    'actividad': 'Resultados',
+                    'resultado': 'Normal',
+                    'total': '21',
+                    'rango_etario': 'Menos de 1 mes',
+                    'masculino_rango': '10',
+                    'femenino_rango': '11',
+                },
+                {
+                    'tipo_control': 'Resultados: Alterado',
+                    'actividad': 'Resultados',
+                    'resultado': 'Alterado',
+                    'total': '6',
+                    'rango_etario': 'Menos de 1 mes',
+                    'masculino_rango': '3',
+                    'femenino_rango': '3',
+                },
+            ],
+        }
+
+        matriz = _matriz_a02(tabla, None)
+
+        self.assertEqual(matriz['filas'][1]['actividad'], 'Resultados')
+        self.assertEqual(matriz['filas'][1]['resultado'], 'Normal')
+        self.assertTrue(matriz['filas'][1]['mostrar_actividad'])
+        self.assertEqual(matriz['filas'][1]['actividad_rowspan'], 2)
+        self.assertFalse(matriz['filas'][2]['mostrar_actividad'])
+
+    def test_matriz_a01_seccion_f_separa_total_sexo_y_edades(self):
+        tabla = {
+            'filas': [
+                {
+                    'tipo_control': 'Control integral con riesgo leve (G1)',
+                    'total': '5',
+                    'masculino_total': '1',
+                    'femenino_total': '4',
+                    'rango_etario': '15 - 19 años',
+                    'masculino_rango': '0',
+                    'femenino_rango': '1',
+                },
+                {
+                    'tipo_control': 'Control integral con riesgo leve (G1)',
+                    'total': '5',
+                    'masculino_total': '1',
+                    'femenino_total': '4',
+                    'rango_etario': '20 - 24 años',
+                    'masculino_rango': '0',
+                    'femenino_rango': '1',
+                },
+            ],
+            'filas_adicionales': [
+                {
+                    'tipo_control': 'Control integral con riesgo leve (G1)',
+                    'pueblos_originarios': '0',
+                    'migrantes': '0',
+                },
+            ],
+        }
+
+        matriz = _matriz_rem_a01_seccion_f(tabla)
+
+        self.assertEqual(matriz['filas'][0]['total'], '5')
+        self.assertEqual(matriz['filas'][0]['hombres'], '1')
+        self.assertEqual(matriz['filas'][0]['mujeres'], '4')
+        self.assertEqual(matriz['filas'][0]['valores_rangos'][0], ('0', '1'))
+        self.assertEqual(matriz['filas'][0]['migrantes'], '0')
+
+    def test_matriz_a01_seccion_d_muestra_lugar_control_rangos_y_totales(self):
+        tabla = {
+            'lugares_control': [
+                {
+                    'nombre': 'En otros espacios del Establecimiento de Salud',
+                    'filas': [
+                        {
+                            'rango_etario': '10 - 14 años',
+                            'total_rango': '23',
+                            'masculino_rango': '11',
+                            'femenino_rango': '12',
+                        },
+                        {
+                            'rango_etario': '15 - 19 años',
+                            'total_rango': '9',
+                            'masculino_rango': '1',
+                            'femenino_rango': '8',
+                        },
+                    ],
+                    'adicionales': {
+                        'pueblos_originarios': '5',
+                        'migrantes': '3',
+                        'sename': '0',
+                        'mejor_ninez': '0',
+                    },
+                },
+            ],
+            'total_control': {
+                'nombre': 'TOTAL',
+                'rangos': {
+                    '10 - 14 años': {'ambos': '41', 'masculino': '21', 'femenino': '20'},
+                    '15 - 19 años': {'ambos': '10', 'masculino': '1', 'femenino': '9'},
+                },
+                'adicionales': {
+                    'pueblos_originarios': '10',
+                    'migrantes': '3',
+                    'sename': '0',
+                    'mejor_ninez': '0',
+                },
+            },
+            'columnas_adicionales': [
+                {'key': 'pueblos_originarios', 'label': 'Pueblos originarios'},
+                {'key': 'migrantes', 'label': 'Migrantes'},
+                {'key': 'sename', 'label': 'SENAME'},
+                {'key': 'mejor_ninez', 'label': 'Mejor Niñez'},
+            ],
+        }
+
+        matriz = _matriz_rem_a01_seccion_d(tabla)
+
+        self.assertEqual(matriz['filas'][0]['lugar'], 'En otros espacios del Establecimiento de Salud')
+        self.assertEqual(matriz['filas'][0]['valores_rangos'][0], ('23', '11', '12'))
+        self.assertEqual(matriz['filas'][0]['adicionales']['pueblos_originarios'], '5')
+        self.assertEqual(matriz['filas'][1]['lugar'], 'TOTAL')
+        self.assertEqual(matriz['filas'][1]['valores_rangos'][1], ('10', '1', '9'))
+
+    def test_matriz_a01_seccion_c_anida_profesionales_y_separa_rangos_por_sexo(self):
+        tabla = {
+            'filas': [
+                {
+                    'tipo_control': 'De Salud Cardiovascular',
+                    'profesional': 'Médico/a',
+                    'total': '615',
+                    'rango_etario': '20 - 24 años',
+                    'masculino_rango': '1',
+                    'femenino_rango': '2',
+                },
+                {
+                    'tipo_control': 'De Salud Cardiovascular',
+                    'profesional': 'Enfermera/o',
+                    'total': '356',
+                    'rango_etario': '20 - 24 años',
+                    'masculino_rango': '2',
+                    'femenino_rango': '0',
+                },
+            ],
+            'filas_adicionales': [
+                {
+                    'tipo_control': 'De Salud Cardiovascular',
+                    'profesional': 'Médico/a',
+                    'masculino_total': '212',
+                    'femenino_total': '403',
+                    'pueblos_originarios': '62',
+                    'migrantes': '13',
+                    'extension_horaria_praps': '—',
+                },
+            ],
+        }
+
+        matriz = _matriz_rem_a01_seccion_c(tabla)
+
+        self.assertEqual(matriz['filas'][0]['hombres'], '212')
+        self.assertEqual(matriz['filas'][0]['mujeres'], '403')
+        self.assertEqual(matriz['filas'][0]['valores_rangos'][0], ('1', '2'))
+        self.assertEqual(matriz['filas'][0]['adicionales']['pueblos_originarios'], '62')
+        self.assertTrue(matriz['filas'][0]['mostrar_tipo_control'])
+        self.assertEqual(matriz['filas'][0]['tipo_control_rowspan'], 2)
+        self.assertFalse(matriz['filas'][1]['mostrar_tipo_control'])
+        self.assertTrue(matriz['rangos_info'][0]['doble'])
+
+    def test_matriz_a01_seccion_b_anida_profesionales_y_conserva_columnas_reales(self):
+        tabla = {
+            'filas': [
+                {
+                    'tipo_control': 'De salud',
+                    'profesional': 'Médico/a',
+                    'total': '47',
+                    'rango_etario': '1 mes',
+                    'total_rango': '27',
+                },
+                {
+                    'tipo_control': 'De salud',
+                    'profesional': 'Enfermera/o',
+                    'total': '254',
+                    'rango_etario': '1 mes',
+                    'total_rango': '20',
+                },
+            ],
+            'filas_adicionales': [
+                {
+                    'tipo_control': 'De salud',
+                    'profesional': 'Médico/a',
+                    'masculino_total': '24',
+                    'femenino_total': '23',
+                    'control_padre_34': '20',
+                    'control_padre_35': '0',
+                    'sename': '0',
+                    'mejor_ninez': '0',
+                    'pueblos_originarios': '3',
+                    'migrantes': '0',
+                },
+            ],
+        }
+
+        matriz = _matriz_rem_a01_seccion_b(tabla)
+
+        self.assertEqual(matriz['filas'][0]['hombres'], '24')
+        self.assertEqual(matriz['filas'][0]['mujeres'], '23')
+        self.assertEqual(matriz['filas'][0]['adicionales']['pueblos_originarios'], '3')
+        self.assertTrue(matriz['filas'][0]['mostrar_tipo_control'])
+        self.assertEqual(matriz['filas'][0]['tipo_control_rowspan'], 2)
+        self.assertFalse(matriz['filas'][1]['mostrar_tipo_control'])
+
+    def test_matriz_a01_seccion_a_tiene_profesional_y_totales_simples(self):
+        tabla = {
+            'titulo': 'Controles',
+            'filas': [
+                {
+                    'tipo_control': 'Preconcepcional',
+                    'profesional': 'Médico/a',
+                    'total': '5',
+                    'rango_etario': '15 - 19 años',
+                    'total_rango': '2',
+                },
+                {
+                    'tipo_control': 'Preconcepcional',
+                    'profesional': 'Matrona/ón',
+                    'total': '7',
+                    'rango_etario': '15 - 19 años',
+                    'total_rango': '4',
+                },
+            ],
+        }
+
+        matriz = _matriz_rem_a01_seccion_a(tabla)
+
+        self.assertEqual(
+            [fila['profesional'] for fila in matriz['filas']],
+            ['Médico/a', 'Matrona/ón'],
+        )
+        self.assertTrue(matriz['sin_sexo'])
+        self.assertTrue(matriz['total_en_tabla'])
+        self.assertFalse(matriz['sin_total'])
+        self.assertFalse(matriz['rangos_info'][0]['doble'])
+        self.assertTrue(matriz['filas'][0]['mostrar_tipo_control'])
+        self.assertEqual(matriz['filas'][0]['tipo_control_rowspan'], 2)
+        self.assertFalse(matriz['filas'][1]['mostrar_tipo_control'])
+
+    def test_matriz_a01_usa_formato_a02_y_separa_totales_por_seccion(self):
+        tabla = {
+            'titulo': 'Controles',
+            'filas': [
+                {
+                    'tipo_control': 'Preconcepcional',
+                    'rango_etario': '15 - 19 años',
+                    'total': '5',
+                    'masculino_total': '2',
+                    'femenino_total': '3',
+                    'masculino_rango': '1',
+                    'femenino_rango': '2',
+                },
+                {
+                    'tipo_control': 'Preconcepcional',
+                    'rango_etario': '20 - 24 años',
+                    'total': '7',
+                    'masculino_total': '3',
+                    'femenino_total': '4',
+                    'masculino_rango': '3',
+                    'femenino_rango': '4',
+                },
+            ],
+        }
+
+        matriz = _matriz_a02(tabla, _universo_a01(tabla))
+
+        self.assertTrue(matriz['total_en_tabla'])
+        self.assertFalse(matriz['sin_total'])
+        self.assertEqual(matriz['filas'][0]['nombre'], 'Preconcepcional')
+        self.assertEqual(matriz['filas'][0]['hombres'], '2')
+        self.assertEqual(matriz['filas'][0]['mujeres'], '3')
+        self.assertEqual(matriz['universo']['ambos'], '12')
+
     def test_parsea_a19b_como_tabla_con_encabezados_agrupados(self):
         libro = openpyxl.Workbook()
         hoja = libro.active
