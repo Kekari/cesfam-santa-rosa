@@ -496,7 +496,12 @@ class TablaREMUniformeTests(TestCase):
             '4', '2', '2', '1',
         ])
 
-    def test_a19a_conserva_columnas_complementarias_de_la_matriz_etaria(self):
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_a19a_conserva_jerarquia_area_y_profesional(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
         libro = openpyxl.Workbook()
         hoja = libro.active
         hoja.title = 'A19a'
@@ -524,9 +529,95 @@ class TablaREMUniformeTests(TestCase):
 
         detalle = parsear_hoja_rem(hoja)
         tabla = detalle['secciones'][0]['tablas'][0]
+        matriz = _matriz_etaria_horizontal(tabla)
 
+        user = User.objects.create_user(username='analisis_a19a_jerarquia', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a19a-jerarquia.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        listar_hojas_mock.return_value = [{'codigo': 'A19A', 'titulo': 'REM-A19a Promoción'}]
+        analizar_archivo_mock.return_value = detalle
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A19A',
+            'seccion': 'SECCIÓN A.1: CONSEJERÍAS INDIVIDUALES',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'Actividad física')
+        self.assertContains(response, 'Médico/a')
         self.assertEqual([c['grupo'] for c in tabla['columnas_adicionales']], ['Migrantes'])
         self.assertEqual(tabla['filas_adicionales'][0]['valores_columnas'], ['2'])
+        self.assertEqual(matriz['columnas_etiqueta'], ['ÁREAS TEMÁTICAS', 'PROFESIONAL'])
+        self.assertEqual(matriz['filas'][0]['etiquetas'][0]['nombre'], 'Actividad física')
+        self.assertEqual(matriz['filas'][0]['etiquetas'][1]['nombre'], 'Médico/a')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_a27_conserva_categoria_y_subcategorias_en_columnas_separadas(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A27'
+        hoja['A6'] = 'REM-27 Educación para la salud'
+        hoja['A8'] = 'SECCIÓN A: PERSONAS QUE INGRESAN A EDUCACIÓN GRUPAL'
+        hoja['A9'] = 'ÁREAS TEMÁTICAS DE PREVENCIÓN'
+        hoja['D9'] = 'TOTAL'
+        hoja['A11'] = 'Educación en grupo'
+        hoja['B11'] = 'Nutrición'
+        hoja['C11'] = 'Riesgo de malnutrición por exceso'
+        hoja['D11'] = 4
+        hoja['B12'] = 'Nutrición'
+        hoja['C12'] = 'Alimentación saludable'
+        hoja['D12'] = 3
+        hoja['B13'] = 'Salud bucodental'
+        hoja['D13'] = 2
+
+        detalle = parsear_hoja_rem(hoja)
+        tabla = detalle['secciones'][0]['tablas'][0]
+        matriz = _matriz_tabular_rem(tabla)
+
+        user = User.objects.create_user(username='analisis_a27_jerarquia', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a27-jerarquia.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        listar_hojas_mock.return_value = [{'codigo': 'A27', 'titulo': 'REM-27 Educación'}]
+        analizar_archivo_mock.return_value = detalle
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A27',
+            'seccion': 'SECCIÓN A: PERSONAS QUE INGRESAN A EDUCACIÓN GRUPAL',
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, '<td rowspan="3"', html=False)
+        self.assertContains(response, 'Educación en grupo')
+        self.assertContains(response, 'Riesgo de malnutrición por exceso')
+        self.assertEqual(
+            [fila['categorias_jerarquicas'] for fila in tabla['filas']],
+            [
+                ['Educación en grupo', 'Nutrición', 'Riesgo de malnutrición por exceso'],
+                ['Educación en grupo', 'Nutrición', 'Alimentación saludable'],
+                ['Educación en grupo', 'Salud bucodental', ''],
+            ],
+        )
+        self.assertEqual(matriz['columnas_etiqueta'], [
+            'ÁREAS TEMÁTICAS DE PREVENCIÓN', '', '',
+        ])
+        self.assertEqual(matriz['filas'][0]['etiquetas'][0]['rowspan'], 3)
+        self.assertEqual(matriz['filas'][0]['etiquetas'][1]['rowspan'], 2)
+        self.assertFalse(matriz['filas'][1]['etiquetas'][0]['mostrar'])
+        self.assertEqual(matriz['filas'][2]['valores'], ['2'])
 
     def test_adapta_a11_conservando_procesados_y_reactivos(self):
         tabla = {
@@ -567,6 +658,480 @@ class TablaREMUniformeTests(TestCase):
         self.assertEqual(matriz['filas'], [{
             'actividad': 'Endodoncia', 'valores': ['30', '30', '28'],
         }])
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_a23_conserva_diagnostico_y_grados_en_columnas_separadas(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A23'
+        hoja['A6'] = 'REM-23 Salas IRA, ERA y mixtas'
+        seccion = 'SECCIÓN B: INGRESO CRÓNICO SEGÚN DIAGNÓSTICO'
+        hoja['A8'] = seccion
+        hoja['A9'] = 'DIAGNÓSTICO O PROGRAMA'
+        hoja['C9'] = 'TOTAL'
+        hoja['F9'] = 'RANGO ETARIO Y SEXO'
+        hoja['F10'] = 'Menor de 1 año'
+        hoja['H10'] = '1 - 4 años'
+        for col, value in ((3, 'Ambos Sexos'), (4, 'Hombres'), (5, 'Mujeres'),
+                           (6, 'Hombres'), (7, 'Mujeres'), (8, 'Hombres'), (9, 'Mujeres')):
+            hoja.cell(11, col, value)
+        hoja['A12'] = 'Síndrome bronquial obstructivo recurrente (SBOR)'
+        hoja['B12'] = 'Leve'
+        hoja['C12'] = 3
+        hoja['A13'] = 'Síndrome bronquial obstructivo recurrente (SBOR)'
+        hoja['B13'] = 'Moderado'
+        hoja['C13'] = 1
+        hoja['A14'] = 'Asma bronquial'
+        hoja['B14'] = 'Leve'
+        hoja['C14'] = 4
+
+        detalle = parsear_hoja_rem(hoja)
+        tabla = detalle['secciones'][0]['tablas'][0]
+        matriz = _matriz_tabular_rem(tabla)
+
+        user = User.objects.create_user(username='analisis_a23_jerarquia', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a23-jerarquia.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        listar_hojas_mock.return_value = [{'codigo': 'A23', 'titulo': 'REM-23 Respiratorio'}]
+        analizar_archivo_mock.return_value = detalle
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A23', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(tabla['es_rem_tabular'])
+        self.assertEqual(matriz['filas'][0]['etiquetas'][0]['rowspan'], 2)
+        self.assertEqual(matriz['filas'][0]['etiquetas'][1]['nombre'], 'Leve')
+        self.assertContains(response, '<td rowspan="2"', html=False)
+        self.assertContains(response, 'Síndrome bronquial obstructivo recurrente (SBOR)')
+        self.assertContains(response, 'Moderado')
+
+    def test_a29_agrupa_encabezados_sin_valores_con_sus_actividades(self):
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A29'
+        hoja['A6'] = 'REM-29 Programa de resolutividad'
+        hoja['A8'] = 'SECCIÓN A: PROGRAMA DE RESOLUTIVIDAD'
+        hoja['A9'] = 'CONSULTAS'
+        hoja['B9'] = 'TOTAL'
+        hoja['B10'] = 'Ambos Sexos'
+        hoja['C10'] = 'Hombres'
+        hoja['D10'] = 'Mujeres'
+        hoja['A11'] = 'Consultas médicas de especialidades'
+        hoja['A12'] = 'Oftalmología/UAPO'
+        hoja['B12'] = 3
+        hoja['A13'] = 'Otorrinolaringología/UAPORRINO'
+        hoja['B13'] = 2
+        hoja['A14'] = 'Consultas otros profesionales'
+        hoja['A15'] = 'Tecnólogo/a médico/a consulta por vicio de refracción'
+        hoja['B15'] = 1
+        hoja['A16'] = 'TOTAL'
+        hoja['B16'] = 6
+
+        tabla = parsear_hoja_rem(hoja)['secciones'][0]['tablas'][0]
+        matriz = _matriz_tabular_rem(tabla)
+
+        self.assertEqual(matriz['columnas_etiqueta'], ['CONSULTAS', ''])
+        self.assertEqual(
+            [fila['categorias_jerarquicas'] for fila in tabla['filas']],
+            [
+                ['Consultas médicas de especialidades', 'Oftalmología/UAPO'],
+                ['Consultas médicas de especialidades', 'Otorrinolaringología/UAPORRINO'],
+                ['Consultas otros profesionales', 'Tecnólogo/a médico/a consulta por vicio de refracción'],
+                ['TOTAL', ''],
+            ],
+        )
+        self.assertEqual(matriz['filas'][0]['etiquetas'][0]['rowspan'], 2)
+        self.assertEqual(matriz['filas'][2]['etiquetas'][0]['rowspan'], 1)
+
+    def test_a28_y_a30_conservan_encabezados_etarios_sin_jerarquia_falsa(self):
+        hojas = []
+        hoja_a28 = openpyxl.Workbook().active
+        hoja_a28.title = 'A28'
+        hoja_a28['A6'] = 'REM-28 Rehabilitación integral'
+        hoja_a28['A8'] = 'SECCIÓN A.1: INGRESOS Y EGRESOS'
+        hoja_a28['A9'] = 'TIPO DE INGRESO'
+        hoja_a28['B9'] = 'TOTAL'
+        hoja_a28['E9'] = 'RANGO ETARIO Y SEXO'
+        hoja_a28['E10'] = 'Menor de 1 año'
+        hoja_a28['B10'] = 'Ambos Sexos'
+        hoja_a28['C10'] = 'Hombres'
+        hoja_a28['D10'] = 'Mujeres'
+        hoja_a28['E11'] = 'Hombres'
+        hoja_a28['F11'] = 'Mujeres'
+        hoja_a28['A12'] = 'Ingresos'
+        hoja_a28['B12'] = 5
+        hoja_a28['E12'] = 1
+        hojas.append(hoja_a28)
+
+        hoja_a30 = openpyxl.Workbook().active
+        hoja_a30.title = 'A30'
+        hoja_a30['A6'] = 'REM-30 Atenciones por telemedicina'
+        hoja_a30['A8'] = 'SECCIÓN A: TELEINTERCONSULTA DE ESPECIALIDAD'
+        hoja_a30['A9'] = 'Especialidades'
+        hoja_a30['B9'] = 'Teleinterconsulta médica nueva'
+        hoja_a30['B10'] = '0 - 14 años'
+        hoja_a30['D10'] = '15 - 17 años'
+        hoja_a30['B11'] = 'Hombres'
+        hoja_a30['C11'] = 'Mujeres'
+        hoja_a30['D11'] = 'Hombres'
+        hoja_a30['E11'] = 'Mujeres'
+        hoja_a30['A12'] = 'Pediatría'
+        hoja_a30['B12'] = 2
+        hojas.append(hoja_a30)
+
+        for hoja in hojas:
+            tabla = parsear_hoja_rem(hoja)['secciones'][0]['tablas'][0]
+            matriz = _matriz_tabular_rem(tabla)
+
+            self.assertEqual(len(matriz['columnas_etiqueta']), 1)
+            self.assertEqual(
+                matriz['columnas_etiqueta'][0],
+                'TIPO DE INGRESO' if hoja.title == 'A28' else 'Especialidades',
+            )
+            self.assertTrue(matriz['grupos'])
+            self.assertEqual(matriz['filas'][0]['actividad'], (
+                'Ingresos' if hoja.title == 'A28' else 'Pediatría'
+            ))
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_a30ar_y_a31_se_muestran_en_matriz_horizontal(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        hoja_a30ar = openpyxl.Workbook().active
+        hoja_a30ar.title = 'A30AR'
+        hoja_a30ar['A6'] = 'REM-A30 AR: Atención y orientación de salud a distancia'
+        seccion_a30ar = 'SECCION A1: TELEINTERCONSULTA DE ESPECIALIDAD MEDICA'
+        hoja_a30ar['A8'] = seccion_a30ar
+        hoja_a30ar['A9'] = 'ESPECIALIDADES'
+        hoja_a30ar['B9'] = 'TOTAL TELEINTERCONSULTAS'
+        hoja_a30ar['F9'] = 'TELEINTERCONSULTA AMBULATORIA NUEVA'
+        hoja_a30ar['B10'] = 'Menores de 15 años'
+        hoja_a30ar['D10'] = '15 y más años'
+        hoja_a30ar['F10'] = 'Menores de 15 años'
+        hoja_a30ar['H10'] = '15 y más años'
+        for column, value in enumerate(
+            ('Hombres', 'Mujeres', 'Hombres', 'Mujeres',
+             'Hombres', 'Mujeres', 'Hombres', 'Mujeres'),
+            start=2,
+        ):
+            hoja_a30ar.cell(11, column, value)
+        hoja_a30ar['A12'] = 'TOTAL'
+        hoja_a30ar['B12'] = 0
+        hoja_a30ar['C12'] = 0
+        hoja_a30ar['A13'] = 'Dermatología'
+        hoja_a30ar['B13'] = 0
+        hoja_a30ar['C13'] = 0
+        hoja_a30ar['A14'] = 0
+        hoja_a30ar['B14'] = 0
+
+        hoja_a31 = openpyxl.Workbook().active
+        hoja_a31.title = 'A31'
+        hoja_a31['A6'] = 'REM-31 Medicina complementaria'
+        seccion_a31_a = 'SECCIÓN A: TIPOS DE MEDICINA COMPLEMENTARIA'
+        seccion_a31_d = 'SECCIÓN D: ATENCIÓN GRUPAL Y COMUNITARIA'
+        hoja_a31['A8'] = seccion_a31_a
+        hoja_a31['A9'] = 'TIPO DE MEDICINA COMPLEMENTARIA'
+        hoja_a31['C9'] = 'TOTAL'
+        hoja_a31['F9'] = 'RANGO ETARIO Y SEXO'
+        hoja_a31['F10'] = '0 - 4 años'
+        hoja_a31['C11'] = 'Ambos Sexos'
+        hoja_a31['D11'] = 'Hombres'
+        hoja_a31['E11'] = 'Mujeres'
+        hoja_a31['F11'] = 'Hombres'
+        hoja_a31['G11'] = 'Mujeres'
+        hoja_a31['A12'] = 'Reguladas'
+        hoja_a31['B12'] = 'Acupuntura'
+        hoja_a31['C12'] = 0
+        hoja_a31['B13'] = 'Homeopatía'
+        hoja_a31['C13'] = 0
+        hoja_a31['A14'] = 'No reguladas'
+        hoja_a31['B14'] = 'Apiterapia'
+        hoja_a31['C14'] = 0
+        hoja_a31['A15'] = 'TOTAL'
+        hoja_a31['C15'] = 0
+        hoja_a31['A17'] = seccion_a31_d
+        hoja_a31['A18'] = 'TIPO DE MEDICINA COMPLEMENTARIA'
+        hoja_a31['B18'] = 'TOTAL DE SESIONES GRUPALES'
+        hoja_a31['C18'] = 'N° DE PARTICIPANTES'
+        hoja_a31['F18'] = 'RANGO ETARIO Y SEXO'
+        hoja_a31['F19'] = 'Menos de 10 años'
+        hoja_a31['C20'] = 'Ambos Sexos'
+        hoja_a31['D20'] = 'Hombres'
+        hoja_a31['E20'] = 'Mujeres'
+        hoja_a31['F20'] = 'Hombres'
+        hoja_a31['G20'] = 'Mujeres'
+        hoja_a31['A21'] = 'Arte terapia'
+        hoja_a31['C21'] = 0
+        hoja_a31['A22'] = 0
+        hoja_a31['B22'] = 0
+
+        detalles = [
+            ('A30AR', parsear_hoja_rem(hoja_a30ar), seccion_a30ar),
+            ('A31', parsear_hoja_rem(hoja_a31), seccion_a31_a),
+        ]
+        tabla_a30ar = detalles[0][1]['secciones'][0]['tablas'][0]
+        matriz_a30ar = _matriz_tabular_rem(tabla_a30ar)
+        self.assertTrue(tabla_a30ar['es_rem_tabular'])
+        self.assertEqual(len(matriz_a30ar['filas']), 2)
+        self.assertEqual(matriz_a30ar['filas'][1]['actividad'], 'Dermatología')
+        self.assertEqual(len(matriz_a30ar['grupos']), 2)
+
+        detalle_a31 = detalles[1][1]
+        tabla_a31_a = detalle_a31['secciones'][0]['tablas'][0]
+        matriz_a31_a = _matriz_tabular_rem(tabla_a31_a)
+        self.assertEqual(
+            matriz_a31_a['filas'][0]['categorias_jerarquicas'],
+            ['Reguladas', 'Acupuntura'],
+        )
+        self.assertEqual(matriz_a31_a['filas'][0]['etiquetas'][0]['rowspan'], 2)
+        tabla_a31_d = detalle_a31['secciones'][1]['tablas'][0]
+        matriz_a31_d = _matriz_tabular_rem(tabla_a31_d)
+        self.assertEqual(matriz_a31_d['columnas_etiqueta'], [
+            'TIPO DE MEDICINA COMPLEMENTARIA',
+        ])
+        self.assertEqual(
+            matriz_a31_d['grupos'][0]['nombre'],
+            'TOTAL DE SESIONES GRUPALES',
+        )
+        self.assertEqual(len(matriz_a31_d['filas']), 1)
+
+        user = User.objects.create_user(username='analisis_a30ar_a31', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a30ar-a31.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        self.client.force_login(user)
+        for codigo, detalle, titulo_seccion in detalles:
+            listar_hojas_mock.return_value = [{'codigo': codigo, 'titulo': codigo}]
+            analizar_archivo_mock.return_value = detalle
+            response = self.client.get(reverse('rem_analisis'), {
+                'archivo': archivo.id, 'hoja': codigo, 'seccion': titulo_seccion,
+            })
+            self.assertEqual(response.status_code, 200)
+            tabla = response.context['detalle']['secciones'][0]['tablas'][0]
+            self.assertIn('matriz_tabular', tabla)
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_a32_a34_conservan_encabezados_y_jerarquias_en_horizontal(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        hoja_a32 = openpyxl.Workbook().active
+        hoja_a32.title = 'A32'
+        hoja_a32['A6'] = 'REM-32 Telemedicina'
+        seccion_a32 = 'SECCIÓN A: SEGUIMIENTO REMOTO'
+        hoja_a32['A8'] = seccion_a32
+        hoja_a32['A9'] = 'PROFESIONAL'
+        hoja_a32['B9'] = 'TOTAL'
+        hoja_a32['C9'] = 'RANGO ETARIO'
+        hoja_a32['C10'] = '0 - 4 años'
+        hoja_a32['D10'] = '5 - 9 años'
+        hoja_a32['C11'] = 'Hombres'
+        hoja_a32['D11'] = 'Mujeres'
+        hoja_a32['A12'] = 'Médico/a'
+        hoja_a32['B12'] = 1
+        hoja_a32['C12'] = 1
+        hoja_a32['A13'] = 'Enfermera/o'
+        hoja_a32['B13'] = 1
+        hoja_a32['D13'] = 1
+        hoja_a32['A14'] = 0
+        hoja_a32['B14'] = 0
+
+        hoja_a33 = openpyxl.Workbook().active
+        hoja_a33.title = 'A33'
+        hoja_a33['A6'] = 'REM-33 Hospitalización domiciliaria'
+        seccion_a33_c = 'SECCION C: EDUCACIÓN A USUARIOS/AS'
+        seccion_a33_d = 'SECCION D: CAPACITACIONES DE EQUIPOS'
+        hoja_a33['A8'] = seccion_a33_c
+        hoja_a33['A9'] = 'Talleres'
+        hoja_a33['B9'] = 'Modalidad'
+        hoja_a33['C9'] = 'N° de sesiones'
+        hoja_a33['D9'] = 'N° de participantes'
+        hoja_a33['B10'] = 'Modalidad remota'
+        hoja_a33['B11'] = 'Modalidad presencial'
+        hoja_a33['B12'] = 'Total'
+        hoja_a33['C12'] = 0
+        hoja_a33['D12'] = 0
+        hoja_a33['A14'] = seccion_a33_d
+        hoja_a33['A15'] = 'CAPACITACIÓN'
+        hoja_a33['B15'] = 'PARA NIVEL PRIMARIO'
+        hoja_a33['E15'] = 'PARA NIVEL SECUNDARIO'
+        hoja_a33['B16'] = 'Modalidad'
+        hoja_a33['C16'] = 'N° Sesiones'
+        hoja_a33['D16'] = 'N° Participantes'
+        hoja_a33['E16'] = 'N° Sesiones'
+        hoja_a33['F16'] = 'N° Participantes'
+        hoja_a33['A17'] = 'Desde Especialidad'
+        hoja_a33['B17'] = 'Modalidad Remota'
+        hoja_a33['B18'] = 'Modalidad Presencial'
+        hoja_a33['A19'] = 'Desde APS'
+        hoja_a33['B19'] = 'Modalidad Remota'
+        hoja_a33['B20'] = 'Modalidad Presencial'
+
+        hoja_a34 = openpyxl.Workbook().active
+        hoja_a34.title = 'A34'
+        hoja_a34['A6'] = 'REM-34 Programa PRAIS'
+        seccion_a34_d2 = 'SECCIÓN D.2: INTERVENCIONES GRUPALES'
+        seccion_a34_g = 'SECCIÓN G: ACTIVIDADES DE PROMOCIÓN Y PREVENCIÓN'
+        hoja_a34['A8'] = seccion_a34_d2
+        hoja_a34['A9'] = 'TIPO INTERVENCIÓN'
+        hoja_a34['B9'] = 'Profesional'
+        hoja_a34['C9'] = 'N° Sesiones'
+        hoja_a34['D9'] = 'N° Participantes'
+        hoja_a34['E9'] = 'CALIDAD DE ACREDITACIÓN'
+        hoja_a34['E10'] = 'Ley 19.123'
+        hoja_a34['A11'] = 'Psicoterapia Familiar'
+        hoja_a34['B11'] = 'Psicóloga/o'
+        hoja_a34['B12'] = 'Psiquiatra'
+        hoja_a34['A13'] = 'Psicoterapia Grupal'
+        hoja_a34['B13'] = 'Psicóloga/o'
+        hoja_a34['A15'] = seccion_a34_g
+        hoja_a34['A16'] = 'ACTIVIDADES'
+        hoja_a34['B16'] = 'N° Sesiones'
+        hoja_a34['C16'] = 'N° Participantes'
+        hoja_a34['D16'] = 'RANGO ETARIO Y SEXO'
+        hoja_a34['D17'] = 'Menores de 15 años'
+        hoja_a34['D18'] = 'Hombres'
+        hoja_a34['E18'] = 'Mujeres'
+        hoja_a34['A19'] = 'Educación en salud'
+        hoja_a34['CI19'] = 0
+        hoja_a34['A20'] = 'Operativos de salud preventivo'
+        hoja_a34['CI20'] = 0
+        hoja_a34['A21'] = 0
+        hoja_a34['B21'] = 0
+
+        detalles = [
+            ('A32', parsear_hoja_rem(hoja_a32), seccion_a32),
+            ('A33', parsear_hoja_rem(hoja_a33), seccion_a33_d),
+            ('A34', parsear_hoja_rem(hoja_a34), seccion_a34_d2),
+        ]
+        tabla_a32 = detalles[0][1]['secciones'][0]['tablas'][0]
+        matriz_a32 = _matriz_tabular_rem(tabla_a32)
+        self.assertEqual(len(matriz_a32['filas']), 2)
+        self.assertEqual(matriz_a32['columnas_etiqueta'], ['PROFESIONAL'])
+        self.assertEqual(matriz_a32['filas'][0]['actividad'], 'Médico/a')
+
+        detalle_a33 = detalles[1][1]
+        tabla_a33_c = detalle_a33['secciones'][0]['tablas'][0]
+        matriz_a33_c = _matriz_tabular_rem(tabla_a33_c)
+        self.assertEqual(len(matriz_a33_c['filas']), 3)
+        self.assertEqual(
+            matriz_a33_c['filas'][0]['categorias_jerarquicas'],
+            ['Talleres', 'Modalidad remota'],
+        )
+        tabla_a33_d = detalle_a33['secciones'][1]['tablas'][0]
+        matriz_a33_d = _matriz_tabular_rem(tabla_a33_d)
+        self.assertEqual(len(matriz_a33_d['filas']), 4)
+        self.assertEqual(
+            matriz_a33_d['filas'][0]['categorias_jerarquicas'],
+            ['Desde Especialidad', 'Modalidad Remota'],
+        )
+
+        detalle_a34 = detalles[2][1]
+        tabla_a34_d2 = detalle_a34['secciones'][0]['tablas'][0]
+        matriz_a34_d2 = _matriz_tabular_rem(tabla_a34_d2)
+        self.assertEqual(len(matriz_a34_d2['filas']), 3)
+        self.assertEqual(
+            matriz_a34_d2['filas'][0]['categorias_jerarquicas'],
+            ['Psicoterapia Familiar', 'Psicóloga/o'],
+        )
+        tabla_a34_g = detalle_a34['secciones'][1]['tablas'][0]
+        matriz_a34_g = _matriz_tabular_rem(tabla_a34_g)
+        self.assertEqual(len(matriz_a34_g['filas']), 2)
+        self.assertEqual(matriz_a34_g['columnas_etiqueta'], ['ACTIVIDADES'])
+        self.assertTrue(all(
+            len(fila['valores']) == len(tabla_a34_g['columnas_adicionales'])
+            for fila in matriz_a34_g['filas']
+        ))
+
+        user = User.objects.create_user(username='analisis_a32_a34', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a32-a34.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        self.client.force_login(user)
+        for codigo, detalle, titulo_seccion in detalles:
+            listar_hojas_mock.return_value = [{'codigo': codigo, 'titulo': codigo}]
+            analizar_archivo_mock.return_value = detalle
+            response = self.client.get(reverse('rem_analisis'), {
+                'archivo': archivo.id, 'hoja': codigo, 'seccion': titulo_seccion,
+            })
+            self.assertEqual(response.status_code, 200)
+            tabla = response.context['detalle']['secciones'][0]['tablas'][0]
+            self.assertIn('matriz_tabular', tabla)
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_a28_a11_muestra_filas_aunque_las_celdas_de_conteo_estan_vacias(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        libro = openpyxl.Workbook()
+        hoja = libro.active
+        hoja.title = 'A28'
+        hoja['A6'] = 'REM-28 Rehabilitación integral'
+        seccion = 'SECCIÓN A.11: ACTIVIDADES Y PARTICIPACIÓN'
+        hoja['A8'] = seccion
+        hoja['A9'] = 'MODALIDADES DE INTERVENCIÓN'
+        hoja['B9'] = 'GRUPO OBJETIVO'
+        hoja['C9'] = 'Totales Rehabilitación NNA'
+        hoja['E9'] = 'Totales Rehabilitación Integral en APS'
+        hoja['C10'] = 'Actividades'
+        hoja['D10'] = 'Participantes'
+        hoja['E10'] = 'Actividades'
+        hoja['F10'] = 'Participantes'
+        hoja['A11'] = 'Diagnóstico o planificación participativa'
+        hoja['B11'] = 'Comunas, comunidades'
+        hoja['B12'] = 'Organizaciones comunitarias'
+        hoja['A13'] = 'Actividades de promoción de la salud'
+        hoja['B13'] = 'Comunidad educativa'
+
+        detalle = parsear_hoja_rem(hoja)
+        tabla = detalle['secciones'][0]['tablas'][0]
+        matriz = _matriz_tabular_rem(tabla)
+
+        user = User.objects.create_user(username='analisis_a28_a11', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a28-a11-vacio.xlsm',
+            nombre_original='6 - Serie A junio.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        listar_hojas_mock.return_value = [{'codigo': 'A28', 'titulo': 'REM-28 Rehabilitación'}]
+        analizar_archivo_mock.return_value = detalle
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A28', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(matriz['filas']), 3)
+        self.assertEqual(matriz['filas'][0]['etiquetas'][0]['rowspan'], 2)
+        self.assertTrue(all(not value for value in matriz['filas'][0]['valores']))
+        self.assertContains(response, 'Diagnóstico o planificación participativa')
+        self.assertContains(response, 'Organizaciones comunitarias')
+        self.assertNotContains(response, 'No se detectaron tablas con columnas numéricas')
 
     def test_adapta_a08_a_matriz_horizontal_segun_desglose_etario(self):
         tabla = {'filas': [
@@ -721,6 +1286,9 @@ class TablaREMUniformeTests(TestCase):
             matriz['filas'],
             [{
                 'actividad': 'Controles Salud Mental',
+                'condicion': 'Controles Salud Mental',
+                'mostrar_condicion': True,
+                'condicion_rowspan': 1,
                 'profesional': 'Médico/a',
                 'ambos': '135',
                 'hombres': '4',
@@ -1876,6 +2444,70 @@ class TablaREMUniformeTests(TestCase):
         self.assertContains(response, '>Procesados</th>')
         self.assertContains(response, '>Reactivos</th>')
         self.assertContains(response, 'Gestantes primer trimestre')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_analisis_a11_seccion_f_agrupa_instancia_con_subcategorias(
+        self, analizar_archivo_mock, listar_hojas_mock, _storage_exists_mock,
+    ):
+        user = User.objects.create_user(username='analisis_a11_f', password='password123')
+        user.perfil.rol = 'DIRECTORA'
+        user.perfil.save()
+        archivo = ArchivoREM.objects.create(
+            archivo='rem_uploads/test-a11-f.xlsm', nombre_original='6 - Serie A junio.xlsm',
+            ano=2026, mes=6, serie='REM Serie A',
+        )
+        workbook = openpyxl.Workbook()
+        hoja = workbook.active
+        hoja.title = 'A11'
+        hoja['A6'] = 'REM-A11. EXÁMENES DE PESQUISA DE ENFERMEDADES TRASMISIBLES'
+        seccion = 'SECCIÓN F: EXÁMENES DE VIH POR TECNICA VISUAL/RAPIDA Y GRUPOS DE USUARIOS'
+        hoja['A10'] = seccion
+        hoja['A11'] = 'GRUPOS DE USUARIOS POR INSTANCIA'
+        hoja['C11'] = 'TOTAL'
+        hoja['E11'] = 'RANGO ETARIO'
+        hoja['G11'] = 'POR SEXO'
+        hoja['K11'] = 'Pueblos originarios'
+        hoja['E12'] = '15 - 19 años'
+        hoja['G12'] = 'Hombres'
+        hoja['I12'] = 'Mujeres'
+        for col, par in ((3, 'TOTAL'), (5, '15-19'), (7, 'H'), (9, 'M'), (11, 'PO')):
+            hoja.cell(13, col, 'Procesados')
+            hoja.cell(13, col + 1, 'Confirmados positivos por ISP')
+        hoja['A14'] = 'Interior establecimiento salud (intramuro)'
+        hoja['B14'] = 'Gestantes primer examen'
+        hoja['C14'] = 0
+        hoja['D14'] = 0
+        hoja['B15'] = 'Por consulta espontánea'
+        hoja['C15'] = 2
+        hoja['D15'] = 0
+        hoja['E15'] = 1
+        hoja['G15'] = 2
+        hoja['A16'] = 'Exterior establecimiento de salud (extramuro)'
+        hoja['B16'] = 'Centros penitenciarios'
+        hoja['C16'] = 0
+        hoja['D16'] = 0
+
+        listar_hojas_mock.return_value = [{'codigo': 'A11', 'titulo': 'REM-A11 Exámenes'}]
+        analizar_archivo_mock.return_value = parsear_hoja_rem(hoja)
+
+        self.client.force_login(user)
+        response = self.client.get(reverse('rem_analisis'), {
+            'archivo': archivo.id, 'hoja': 'A11', 'seccion': seccion,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'GRUPOS DE USUARIOS POR INSTANCIA')
+        self.assertContains(response, 'Confirmados positivos por ISP')
+        self.assertContains(response, '<td rowspan="2"', html=False)
+        self.assertContains(response, 'Interior establecimiento salud (intramuro)')
+        self.assertContains(response, 'Gestantes primer examen')
+        self.assertContains(response, 'Por consulta espontánea')
+        self.assertContains(response, '<td rowspan="1"', html=False)
+        self.assertContains(response, 'Exterior establecimiento de salud (extramuro)')
+        self.assertContains(response, 'Centros penitenciarios')
+        self.assertContains(response, '>2</td>')
 
     @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
     @patch('reportes.views.listar_hojas_archivo')

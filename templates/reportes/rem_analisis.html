@@ -1176,6 +1176,55 @@
                 </tbody>
             </table>
         </div>
+        {% elif tabla.es_seccion_a11_f %}
+        <div class="table-responsive">
+            <table class="custom-table" style="width: 100%; min-width: max-content;">
+                <thead>
+                    <tr>
+                        <th rowspan="3" colspan="2" style="min-width: 440px; vertical-align: middle;">{{ tabla.titulo }}</th>
+                        {% for grupo in tabla.grupos_superiores_a11_f %}
+                        <th colspan="{{ grupo.colspan }}" rowspan="{{ grupo.rowspan }}" style="text-align: center; vertical-align: middle;">{{ grupo.nombre }}</th>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        {% for subgrupo in tabla.subgrupos_a11_f %}
+                        <th colspan="{{ subgrupo.colspan }}" style="text-align: center;">{{ subgrupo.nombre }}</th>
+                        {% endfor %}
+                    </tr>
+                    <tr>
+                        {% for par in tabla.pares_a11_f %}
+                        <th style="text-align: center;">{{ par.col_a }}</th>
+                        <th style="text-align: center;">{{ par.col_b }}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for grupo in tabla.grupos_a11_f %}
+                    {% for fila in grupo.filas %}
+                    <tr>
+                        {% if forloop.first %}
+                        <td rowspan="{{ grupo.filas|length }}" style="vertical-align: middle; font-weight: 600; min-width: 240px; border-right: 1px solid var(--border-color);">{{ grupo.padre }}</td>
+                        {% endif %}
+                        <td style="min-width: 240px;">{{ fila.subcategoria }}</td>
+                        {% for par in fila.valores %}
+                        <td style="text-align: center;">{{ par.0 }}</td>
+                        <td style="text-align: center;">{{ par.1 }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                    {% endfor %}
+                    {% for fila in tabla.independientes_a11_f %}
+                    <tr>
+                        <td colspan="2" style="font-weight: 600;">{{ fila.actividad }}</td>
+                        {% for par in fila.valores %}
+                        <td style="text-align: center;">{{ par.0 }}</td>
+                        <td style="text-align: center;">{{ par.1 }}</td>
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
         {% elif tabla.matriz_a11 %}
         <div class="table-responsive">
             <table class="custom-table" style="width: 100%; min-width: max-content;">
@@ -1212,7 +1261,13 @@
             <table class="custom-table" style="width: 100%; min-width: max-content;">
                 <thead>
                     <tr>
+                        {% if tabla.matriz_tabular.columnas_etiqueta %}
+                        {% for etiqueta in tabla.matriz_tabular.columnas_etiqueta %}
+                        <th rowspan="2">{{ etiqueta }}</th>
+                        {% endfor %}
+                        {% else %}
                         <th rowspan="2">{{ tabla.titulo }}</th>
+                        {% endif %}
                         {% for grupo in tabla.matriz_tabular.grupos %}
                         <th colspan="{{ grupo.columnas|length }}" style="text-align: center;">{{ grupo.nombre }}</th>
                         {% endfor %}
@@ -1226,7 +1281,15 @@
                 <tbody>
                     {% for fila in tabla.matriz_tabular.filas %}
                     <tr>
+                        {% if fila.etiquetas %}
+                        {% for etiqueta in fila.etiquetas %}
+                        {% if etiqueta.mostrar %}
+                        <td rowspan="{{ etiqueta.rowspan }}" style="vertical-align: middle;">{{ etiqueta.nombre }}</td>
+                        {% endif %}
+                        {% endfor %}
+                        {% else %}
                         <td>{{ fila.actividad }}</td>
+                        {% endif %}
                         {% for valor in fila.valores %}<td style="text-align: center;">{{ valor }}</td>{% endfor %}
                     </tr>
                     {% endfor %}
@@ -1238,7 +1301,13 @@
             <table class="custom-table" style="width: 100%; min-width: max-content;">
                 <thead>
                     <tr>
+                        {% if tabla.matriz_etaria_horizontal.columnas_etiqueta %}
+                        {% for etiqueta in tabla.matriz_etaria_horizontal.columnas_etiqueta %}
+                        <th rowspan="2">{{ etiqueta|title }}</th>
+                        {% endfor %}
+                        {% else %}
                         <th rowspan="2">{{ tabla.titulo|title }}</th>
+                        {% endif %}
                         {% if tabla.matriz_etaria_horizontal.mostrar_totales_sexo %}
                         <th colspan="3" style="text-align: center;">TOTAL</th>
                         {% else %}
@@ -1281,7 +1350,15 @@
                 <tbody>
                     {% for fila in tabla.matriz_etaria_horizontal.filas %}
                     <tr>
+                        {% if fila.etiquetas %}
+                        {% for etiqueta in fila.etiquetas %}
+                        {% if etiqueta.mostrar %}
+                        <td rowspan="{{ etiqueta.rowspan }}" style="vertical-align: middle;">{{ etiqueta.nombre }}</td>
+                        {% endif %}
+                        {% endfor %}
+                        {% else %}
                         <td>{% ifchanged fila.actividad %}{{ fila.actividad }}{% endifchanged %}</td>
+                        {% endif %}
                         <td style="text-align: center;">{{ fila.total }}</td>
                         {% if tabla.matriz_etaria_horizontal.mostrar_totales_sexo %}
                         <td style="text-align: center;">{{ fila.hombres }}</td>
@@ -2226,9 +2303,14 @@
             <table class="custom-table" style="width: 100%; min-width: max-content;">
                 <thead>
                     <tr>
-                        <th rowspan="2">
-                            {% if tabla.matriz_a06.profesional_primario %}PROFESIONAL{% else %}Actividades{% endif %}
-                        </th>
+                        {% if tabla.matriz_a06.profesional_primario %}
+                        <th rowspan="2">Profesional</th>
+                        {% elif tabla.matriz_a06.sin_subcondicion %}
+                        <th rowspan="2">Actividades</th>
+                        {% else %}
+                        <th rowspan="2">Actividad</th>
+                        <th rowspan="2">Profesional</th>
+                        {% endif %}
                         <th colspan="3" style="text-align: center;">TOTAL</th>
                         {% for rango in tabla.matriz_a06.rangos_info %}
                         {% if rango.doble %}

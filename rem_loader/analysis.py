@@ -461,8 +461,13 @@ def _a19b_tabular_section(rows, section_index, section_end):
     }
 
 
-def _rem_tabular_por_seccion(rows, section_index, section_end):
+def _rem_tabular_por_seccion(rows, section_index, section_end, sheet_code=''):
     """Lee cuadros REM heterogéneos como matrices con encabezados horizontales."""
+    titulo_seccion = _normalized_text(rows[section_index][0])
+    es_a28_a11 = (
+        sheet_code == 'A28'
+        and titulo_seccion.startswith('SECCION A.11')
+    )
     first_data_index = next((
         index for index in range(section_index + 1, section_end)
         if rows[index]
@@ -477,6 +482,38 @@ def _rem_tabular_por_seccion(rows, section_index, section_end):
             )
         )
     ), None)
+    if first_data_index is None and es_a28_a11:
+        first_data_index = next((
+            index for index in range(section_index + 1, section_end)
+            if any(_texto_celda(rows[index], column) for column in (0, 1))
+            and not any(
+                isinstance(value, str) and value.strip()
+                for value in rows[index][2:]
+            )
+        ), None)
+    if sheet_code in {'A32', 'A33', 'A34'}:
+        search_end = first_data_index if first_data_index is not None else section_end
+        first_label_only_index = next((
+            index for index in range(section_index + 1, search_end)
+            if any(_texto_celda(rows[index], column) for column in (0, 1))
+            and not any(
+                isinstance(value, str)
+                and value.strip()
+                and _number(value) is None
+                for value in rows[index][2:]
+            )
+            and not any(
+                _normalized_text(_texto_celda(rows[index], column))
+                in {
+                    'MODALIDAD', 'CAPACITACION', 'ACTIVIDAD', 'ACTIVIDADES',
+                    'PROFESIONAL', 'PROFESIONALES', 'TIPO', 'TIPO DE CONSULTA',
+                    'TALLERES', 'TOTAL',
+                }
+                for column in (0, 1)
+            )
+        ), None)
+        if first_label_only_index is not None:
+            first_data_index = first_label_only_index
     if first_data_index is None:
         return None
 
@@ -492,13 +529,34 @@ def _rem_tabular_por_seccion(rows, section_index, section_end):
     if last_column == 0:
         return None
 
+    es_a33_c = (
+        sheet_code == 'A33'
+        and titulo_seccion.startswith('SECCION C: EDUCACION')
+    )
+    es_a33_d = (
+        sheet_code == 'A33'
+        and titulo_seccion.startswith('SECCION D: CAPACITACIONES')
+    )
+    es_a34_d2 = (
+        sheet_code == 'A34'
+        and titulo_seccion.startswith('SECCION D.2:')
+    )
     first_value_column = min((
         column
         for row in rows[first_data_index:section_end]
-        for column, value in enumerate(row[1:], start=1)
+        for column, value in enumerate(row[1:last_column + 1], start=1)
         if _number(value) is not None
     ), default=1)
     first_value_column = min(first_value_column, last_column)
+    if es_a33_d or es_a34_d2:
+        first_value_column = 2
+    if sheet_code == 'A31' and any(
+        'TOTAL DE SESIONES GRUPALES' in _normalized_text(_texto_celda(row, 1))
+        for row in header_rows
+    ):
+        first_value_column = 1
+    if es_a28_a11 and first_value_column == 1:
+        first_value_column = 2
 
     columnas = []
     grupo_actual = ''
@@ -532,7 +590,28 @@ def _rem_tabular_por_seccion(rows, section_index, section_end):
     filas = []
     filas_adicionales = []
     ultima_etiqueta = ''
-    for row in rows[first_data_index:section_end]:
+    etiquetas_actuales = [''] * first_value_column
+    if es_a33_c and first_value_column > 1:
+        etiquetas_actuales[0] = _texto_celda(header_rows[0], 0)
+    categoria_a29 = ''
+    jerarquia_a29 = False
+    for row_index, row in enumerate(
+        rows[first_data_index:section_end], start=first_data_index
+    ):
+        if (
+            sheet_code in {'A30AR', 'A31', 'A32', 'A33', 'A34'}
+            and row_index == len(rows) - 1
+            and _number(row[0]) is not None
+        ):
+            continue
+        tiene_etiquetas = any(
+            _texto_celda(row, column)
+            for column in range(first_value_column)
+        )
+        tiene_descripcion_despues = any(
+            isinstance(value, str) and value.strip()
+            for value in row[first_value_column:]
+        )
         if (
             not row
             or (isinstance(row[0], str) and row[0].strip().startswith('*'))
@@ -542,9 +621,56 @@ def _rem_tabular_por_seccion(rows, section_index, section_end):
                     isinstance(value, str) and value.strip()
                     for value in row[1:]
                 )
+                and not (
+                    es_a28_a11
+                    and tiene_etiquetas
+                    and not tiene_descripcion_despues
+                )
+                and not (
+                    sheet_code in {'A32', 'A33', 'A34'}
+                    and tiene_etiquetas
+                    and not tiene_descripcion_despues
+                )
             )
         ):
             continue
+        tiene_valores = any(
+            _number(value) is not None
+            for value in row[first_value_column:]
+        )
+        etiqueta_a29 = _texto_celda(row, 0)
+        if (
+            sheet_code == 'A29'
+            and first_value_column == 1
+            and etiqueta_a29
+            and not tiene_valores
+        ):
+            siguiente_con_datos = next((
+                siguiente
+                for siguiente in rows[row_index + 1:section_end]
+                if siguiente and any(value is not None for value in siguiente)
+            ), None)
+            if (
+                siguiente_con_datos
+                and _texto_celda(siguiente_con_datos, 0)
+                and any(
+                    _number(value) is not None
+                    for value in siguiente_con_datos[first_value_column:]
+                )
+            ):
+                categoria_a29 = etiqueta_a29
+                jerarquia_a29 = True
+                continue
+        etiquetas_fila = []
+        for column in range(first_value_column):
+            valor = _texto_celda(row, column)
+            if valor:
+                if etiquetas_actuales[column] != valor:
+                    etiquetas_actuales[column] = valor
+                    etiquetas_actuales[column + 1:] = [''] * (
+                        first_value_column - column - 1
+                    )
+            etiquetas_fila.append(etiquetas_actuales[column])
         label_parts = [
             ' '.join(value.split())
             for value in row[:first_value_column]
@@ -557,29 +683,59 @@ def _rem_tabular_por_seccion(rows, section_index, section_end):
             label = ultima_etiqueta
         if not label:
             continue
+        if sheet_code == 'A29' and first_value_column == 1:
+            if _normalized_text(label).startswith('TOTAL'):
+                etiquetas_a29 = [label, '']
+                categoria_a29 = ''
+            elif categoria_a29 and etiqueta_a29:
+                etiquetas_a29 = [categoria_a29, etiqueta_a29]
+            else:
+                etiquetas_a29 = [etiqueta_a29 or label, '']
+        else:
+            etiquetas_a29 = []
         valores = []
         for columna in columnas:
             value = row[columna['column']] if columna['column'] < len(row) else None
             number = _number(value)
             valores.append(
                 _format_number(number) if number is not None
-                else (' '.join(value.split()) if isinstance(value, str) and value.strip() else '0')
+                else (
+                    ' '.join(value.split())
+                    if isinstance(value, str) and value.strip()
+                    else '' if es_a28_a11 else '0'
+                )
             )
         filas.append({
             'tipo_control': label,
             'profesional': '',
             'total': valores[0] if valores else '0',
             'rango_etario': 'Sin desglose etario',
+            **(
+                {'categorias_jerarquicas': etiquetas_fila}
+                if first_value_column > 1 else {}
+            ),
+            **(
+                {'categorias_jerarquicas': etiquetas_a29}
+                if jerarquia_a29 else {}
+            ),
         })
         filas_adicionales.append({
             'tipo_control': label,
             'profesional': '',
             'valores_columnas': valores,
+            **(
+                {'categorias_jerarquicas': etiquetas_fila}
+                if first_value_column > 1 else {}
+            ),
+            **(
+                {'categorias_jerarquicas': etiquetas_a29}
+                if jerarquia_a29 else {}
+            ),
         })
 
     if not filas:
         return None
-    return {
+    tabla = {
         'titulo': 'Resumen de la sección',
         'filas': filas,
         'desglose_demografico': [],
@@ -590,6 +746,21 @@ def _rem_tabular_por_seccion(rows, section_index, section_end):
         'filas_adicionales': filas_adicionales,
         'es_rem_tabular': True,
     }
+    if first_value_column > 1:
+        tabla['columnas_etiqueta'] = [
+            _texto_celda(header_rows[0], column)
+            for column in range(first_value_column)
+        ]
+    elif jerarquia_a29:
+        tabla['columnas_etiqueta'] = [
+            _texto_celda(header_rows[0], 0),
+            '',
+        ]
+    else:
+        tabla['columnas_etiqueta'] = [
+            _texto_celda(header_rows[0], 0) or 'Actividad',
+        ]
+    return tabla
 
 
 def _section_c_additional_columns(row, overall_sex_columns):
@@ -1878,6 +2049,134 @@ def _reemplazar_tabla_a09_c(sections, rows):
     }]
 
 
+def _reemplazar_tabla_a11_f(sections, rows):
+    """Construye la Sección F de REM-A11 con instancia (rowspan) y subcategorías."""
+    seccion = next(
+        (item for item in sections if _normalized_text(item['titulo']).startswith('SECCION F')),
+        None,
+    )
+    if seccion is None:
+        return
+    inicio = next(
+        (index for index, row in enumerate(rows)
+         if row and _normalized_text(row[0]).startswith('SECCION F')),
+        None,
+    )
+    if inicio is None:
+        return
+    fin = next(
+        (index for index in range(inicio + 1, len(rows))
+         if rows[index] and _es_titulo_seccion(rows[index][0])),
+        len(rows),
+    )
+    header_index = next(
+        (index for index in range(inicio + 1, fin)
+         if _find_total_column(rows[index]) is not None),
+        None,
+    )
+    if header_index is None or header_index + 2 >= fin:
+        return
+    header_row = rows[header_index]
+    age_row = rows[header_index + 1]
+    sub_row = rows[header_index + 2]
+    total_col = _find_total_column(header_row)
+    if total_col < 2:
+        return
+
+    max_col = max(len(header_row), len(age_row), len(sub_row))
+    pares = []
+    col = total_col
+    while col + 1 < max_col:
+        sub_a = _texto_celda(sub_row, col)
+        sub_b = _texto_celda(sub_row, col + 1)
+        if not sub_a and not sub_b:
+            break
+        pares.append((
+            col,
+            _texto_celda(header_row, col),
+            _texto_celda(age_row, col),
+            sub_a or 'Procesados',
+            sub_b or 'Confirmados positivos por ISP',
+        ))
+        col += 2
+    if not pares:
+        return
+
+    grupos_brutos = []
+    for _, top_raw, mid_raw, _, _ in pares:
+        if top_raw or not grupos_brutos:
+            grupos_brutos.append({
+                'nombre': top_raw or 'Otros datos',
+                'subetiquetas': [mid_raw],
+            })
+        else:
+            grupos_brutos[-1]['subetiquetas'].append(mid_raw)
+
+    grupos_superiores = []
+    subgrupos = []
+    for grupo in grupos_brutos:
+        tiene_sub = any(grupo['subetiquetas'])
+        grupos_superiores.append({
+            'nombre': grupo['nombre'],
+            'colspan': 2 * len(grupo['subetiquetas']),
+            'rowspan': 1 if tiene_sub else 2,
+        })
+        if tiene_sub:
+            for sub in grupo['subetiquetas']:
+                subgrupos.append({'nombre': sub, 'colspan': 2})
+
+    grupos = []
+    grupos_por_padre = {}
+    independientes = []
+    padre_actual = ''
+    for row in rows[header_index + 3:fin]:
+        if _is_subheader(row, total_col):
+            continue
+        padre = _texto_celda(row, 0)
+        subcategoria = _texto_celda(row, 1)
+        if padre:
+            if _normalized_text(padre).startswith('TOTAL') and not subcategoria:
+                continue
+            padre_actual = padre
+        if not padre and not subcategoria:
+            continue
+        valores = [
+            (
+                _zero_or_format(row[c]) if c < len(row) else '0',
+                _zero_or_format(row[c + 1]) if c + 1 < len(row) else '0',
+            )
+            for c, _, _, _, _ in pares
+        ]
+        if subcategoria:
+            nombre_padre = padre_actual or 'Sin instancia'
+            if nombre_padre not in grupos_por_padre:
+                grupo = {'padre': nombre_padre, 'filas': []}
+                grupos_por_padre[nombre_padre] = grupo
+                grupos.append(grupo)
+            grupos_por_padre[nombre_padre]['filas'].append({
+                'subcategoria': subcategoria,
+                'valores': valores,
+            })
+        else:
+            independientes.append({
+                'actividad': padre,
+                'valores': valores,
+            })
+
+    if not grupos and not independientes:
+        return
+    seccion['tablas'] = [{
+        'titulo': _texto_celda(header_row, 0) or 'GRUPOS DE USUARIOS POR INSTANCIA',
+        'filas': [],
+        'grupos_superiores_a11_f': grupos_superiores,
+        'subgrupos_a11_f': subgrupos,
+        'pares_a11_f': [{'col_a': sub_a, 'col_b': sub_b} for _, _, _, sub_a, sub_b in pares],
+        'grupos_a11_f': grupos,
+        'independientes_a11_f': independientes,
+        'es_seccion_a11_f': True,
+    }]
+
+
 def parsear_hoja_rem(hoja, rango_etario=''):
     rows = list(hoja.iter_rows(values_only=True))
     title = hoja['A6'].value
@@ -2307,6 +2606,10 @@ def parsear_hoja_rem(hoja, rango_etario=''):
         if table_rows:
             section['tablas'].append({
                 'titulo': label_header,
+                'columna_profesional': (
+                    _texto_celda(header_row, professional_column)
+                    if professional_column is not None else ''
+                ),
                 'filas': table_rows,
                 'desglose_demografico': demographic_rows,
                 'columnas_adicionales': [
@@ -2322,13 +2625,18 @@ def parsear_hoja_rem(hoja, rango_etario=''):
             })
 
     sheet_code = re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or '')))
-    if sheet_code in {'A21', 'A24', 'A25', 'A26', 'A27', 'A28', 'A29', 'A30'}:
+    if sheet_code in {
+        'A21', 'A23', 'A24', 'A25', 'A26', 'A27', 'A28', 'A29', 'A30',
+        'A30AR', 'A31', 'A32', 'A33', 'A34',
+    }:
         for section_index in section_rows:
             section_title = str(rows[section_index][0]).strip()
             section_end = next(
                 (index for index in section_rows if index > section_index), len(rows)
             )
-            table = _rem_tabular_por_seccion(rows, section_index, section_end)
+            table = _rem_tabular_por_seccion(
+                rows, section_index, section_end, sheet_code
+            )
             section_lookup[section_title]['tablas'] = [table] if table else []
 
     if sheet_code == 'A19B':
@@ -2485,10 +2793,18 @@ def parsear_hoja_rem(hoja, rango_etario=''):
                     'tiene_desglose_sexo_etario': False,
                     'masculino_rango': None, 'femenino_rango': None,
                     'masculino_total': None, 'femenino_total': None,
+                    **(
+                        {'categorias_jerarquicas': [last_parent, second]}
+                        if len(spec['label_cols']) > 1 else {}
+                    ),
                 })
                 extra_rows_a09.append({
                     'tipo_control': label, 'profesional': '',
                     'valores_columnas': values,
+                    **(
+                        {'categorias_jerarquicas': [last_parent, second]}
+                        if len(spec['label_cols']) > 1 else {}
+                    ),
                 })
             section_title = str(rows[section_index][0]).strip()
             section = section_lookup[section_title]
@@ -2498,6 +2814,15 @@ def parsear_hoja_rem(hoja, rango_etario=''):
                 'columnas_adicionales': descriptors,
                 'filas_adicionales': extra_rows_a09,
                 'es_rem_tabular': True,
+                **(
+                    {
+                        'columnas_etiqueta': [
+                            _texto_celda(rows[header_index], column)
+                            for column in spec['label_cols']
+                        ],
+                    }
+                    if len(spec['label_cols']) > 1 else {}
+                ),
             })
 
     if re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or ''))) == 'A07':
@@ -2845,6 +3170,8 @@ def parsear_hoja_rem(hoja, rango_etario=''):
         _reemplazar_tabla_a06_k1(sections, rows)
         _reemplazar_tabla_a06_l(sections, rows)
     sheet_code = re.sub(r'[^A-Z0-9]', '', _normalized_text(str(hoja.title or '')))
+    if sheet_code == 'A11':
+        _reemplazar_tabla_a11_f(sections, rows)
     if sheet_code == 'A08':
         _reemplazar_tabla_a08_a3(sections, rows)
         _reemplazar_tabla_a08_c(sections, rows)

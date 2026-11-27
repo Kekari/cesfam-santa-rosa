@@ -1413,6 +1413,24 @@ def _matriz_etaria_horizontal(tabla, mostrar_totales_sexo=True):
             'valores_rangos': valores_rangos,
             'valores_adicionales': grupo['valores_adicionales'],
         })
+    tiene_jerarquia = any(
+        fila['actividad'] not in ('', '0')
+        and fila['profesional'] not in ('', '0')
+        for fila in filas
+    )
+    if tiene_jerarquia:
+        columnas_etiqueta = [
+            tabla.get('titulo') or 'Actividad',
+            tabla.get('columna_profesional') or 'Profesional',
+        ]
+        _agregar_etiquetas_jerarquicas(
+            filas,
+            columnas_etiqueta,
+            lambda fila: [
+                fila['actividad'] if fila['actividad'] != '0' else '',
+                fila['profesional'] if fila['profesional'] != '0' else '',
+            ],
+        )
     grupos_adicionales = []
     for index, columna in enumerate(columnas_adicionales):
         nombre_grupo = columna.get('grupo') or columna.get('label') or 'Otros datos'
@@ -1422,7 +1440,7 @@ def _matriz_etaria_horizontal(tabla, mostrar_totales_sexo=True):
             grupos_adicionales.append(grupo)
         grupo['columnas'].append(columna.get('label') or '')
         grupo['indices'].append(index)
-    return {
+    matriz = {
         'rangos_info': [
             {'nombre': rango, 'doble': rango not in rangos_simples}
             for rango in rangos
@@ -1433,6 +1451,43 @@ def _matriz_etaria_horizontal(tabla, mostrar_totales_sexo=True):
         'mostrar_totales_sexo': mostrar_totales_sexo,
         'sin_sexo': bool(rangos) and all(rango in rangos_simples for rango in rangos),
     }
+    if tiene_jerarquia:
+        matriz['columnas_etiqueta'] = columnas_etiqueta
+    return matriz
+
+
+def _agregar_etiquetas_jerarquicas(filas, columnas, obtener_etiquetas):
+    valores_filas = [obtener_etiquetas(fila) for fila in filas]
+    for index, fila in enumerate(filas):
+        fila['etiquetas'] = []
+        for nivel, nombre in enumerate(columnas):
+            valores = valores_filas[index]
+            mismo_prefijo_anterior = (
+                index > 0
+                and valores_filas[index - 1][:nivel + 1] == valores[:nivel + 1]
+                and valores[nivel] != ''
+            )
+            if mismo_prefijo_anterior:
+                fila['etiquetas'].append({
+                    'mostrar': False,
+                    'rowspan': 1,
+                    'nombre': valores[nivel],
+                })
+                continue
+            rowspan = 1
+            if valores[nivel]:
+                for siguiente in range(index + 1, len(filas)):
+                    if (
+                        valores_filas[siguiente][:nivel + 1]
+                        != valores[:nivel + 1]
+                    ):
+                        break
+                    rowspan += 1
+            fila['etiquetas'].append({
+                'mostrar': True,
+                'rowspan': rowspan,
+                'nombre': valores[nivel],
+            })
 
 
 def _matriz_tabular_rem(tabla):
@@ -1460,14 +1515,29 @@ def _matriz_tabular_rem(tabla):
             == fila.get('tipo_control', '').strip()
             else None
         )
-        filas.append({
+        fila_matriz = {
             'actividad': fila.get('tipo_control', '0'),
             'valores': (
                 adicional.get('valores_columnas', []) if adicional else
                 valores_por_tipo.get(fila.get('tipo_control', '').strip(), [])
             ),
-        })
-    return {'grupos': grupos, 'filas': filas}
+        }
+        if fila.get('categorias_jerarquicas'):
+            fila_matriz['categorias_jerarquicas'] = fila['categorias_jerarquicas']
+        filas.append(fila_matriz)
+    matriz = {'grupos': grupos, 'filas': filas}
+    columnas_etiqueta = tabla.get('columnas_etiqueta')
+    if columnas_etiqueta:
+        _agregar_etiquetas_jerarquicas(
+            filas,
+            columnas_etiqueta,
+            lambda fila: fila.get(
+                'categorias_jerarquicas',
+                [fila['actividad']] + [''] * (len(columnas_etiqueta) - 1),
+            ),
+        )
+        matriz['columnas_etiqueta'] = columnas_etiqueta
+    return matriz
 
 
 def _matriz_rem_a11(tabla):
@@ -1578,6 +1648,9 @@ def rem_analisis_view(request):
             raise Http404("La hoja REM seleccionada no existe en este archivo.")
         if not hoja_seleccionada:
             hoja_seleccionada = hojas[0]['codigo']
+        codigo_hoja_seleccionada = re.sub(
+            r'[^A-Z0-9]', '', str(hoja_seleccionada).upper()
+        )
 
         try:
             detalle = analizar_archivo(archivo, hoja_seleccionada)
@@ -1920,6 +1993,7 @@ def rem_analisis_view(request):
                     or tabla.get('es_seccion_a08_e')
                     or tabla.get('es_seccion_a08_g1')
                     or tabla.get('es_seccion_a08_h')
+                    or tabla.get('es_seccion_a11_f')
                     or tabla.get('es_seccion_a09_c')
                     or tabla.get('es_seccion_a09_f')
                     or tabla.get('es_seccion_a09_f1')
@@ -2016,8 +2090,8 @@ def rem_analisis_view(request):
             if hoja_seleccionada == 'A11':
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
-                        tabla['matriz_a11'] = _matriz_rem_a11(tabla)
-            if hoja_seleccionada == 'A11A':
+                        tabla['matriz_a11'] = None if tabla.get('es_seccion_a11_f') else _matriz_rem_a11(tabla)
+            if codigo_hoja_seleccionada == 'A11A':
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
                         if tabla.get('es_rem_tabular'):
@@ -2026,11 +2100,11 @@ def rem_analisis_view(request):
                             tabla['matriz_etaria_horizontal'] = _matriz_etaria_horizontal(
                                 tabla, mostrar_totales_sexo=False
                             )
-            if hoja_seleccionada == 'A19A':
+            if codigo_hoja_seleccionada == 'A19A':
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
                         tabla['matriz_etaria_horizontal'] = _matriz_etaria_horizontal(tabla)
-            if hoja_seleccionada == 'A19B':
+            if codigo_hoja_seleccionada == 'A19B':
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
                         if tabla.get('es_rem_tabular'):
@@ -2043,8 +2117,14 @@ def rem_analisis_view(request):
             if hoja_seleccionada == 'A23':
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
-                        tabla['matriz_etaria_horizontal'] = _matriz_etaria_horizontal(tabla)
-            if hoja_seleccionada in {'A24', 'A25', 'A26', 'A27', 'A28', 'A29', 'A30'}:
+                        if tabla.get('es_rem_tabular'):
+                            tabla['matriz_tabular'] = _matriz_tabular_rem(tabla)
+                        else:
+                            tabla['matriz_etaria_horizontal'] = _matriz_etaria_horizontal(tabla)
+            if codigo_hoja_seleccionada in {
+                'A24', 'A25', 'A26', 'A27', 'A28', 'A29', 'A30', 'A30AR', 'A31',
+                'A32', 'A33', 'A34',
+            }:
                 for seccion in detalle['secciones']:
                     for tabla in seccion['tablas']:
                         if tabla.get('es_rem_tabular'):
