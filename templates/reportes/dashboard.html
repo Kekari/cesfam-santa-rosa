@@ -187,8 +187,21 @@
         </div>
     </div>
     <div class="card-body">
+        <p id="chartLineaStatus" class="text-muted" role="status" aria-live="polite">
+            {% if hoja_seleccionada %}
+            Calculando tendencia histórica...
+            {% else %}
+            No hay una hoja REM disponible para calcular la tendencia.
+            {% endif %}
+        </p>
         <div style="height: 240px; position: relative;">
-            <canvas id="chartLinea"></canvas>
+            <canvas
+                id="chartLinea"
+                data-url="{% url 'dashboard_tendencia' %}"
+                data-ano="{{ ano_filtro }}"
+                data-hoja="{{ hoja_seleccionada }}"
+                data-seccion="{{ seccion_seleccionada }}"
+            ></canvas>
         </div>
     </div>
 </div>
@@ -301,7 +314,7 @@ document.addEventListener('DOMContentLoaded', function() {
     // 3. Gráfico de Línea: Evolución Anual
     const ctxLinea = document.getElementById('chartLinea');
     if (ctxLinea) {
-        new Chart(ctxLinea, {
+        const chartLinea = new Chart(ctxLinea, {
             type: 'line',
             data: {
                 labels: {{ tendencia_labels|safe }},
@@ -331,6 +344,37 @@ document.addEventListener('DOMContentLoaded', function() {
                 }
             }
         });
+
+        const status = document.getElementById('chartLineaStatus');
+        if (ctxLinea.dataset.hoja) {
+            const params = new URLSearchParams({
+                ano: ctxLinea.dataset.ano,
+                hoja: ctxLinea.dataset.hoja,
+                seccion: ctxLinea.dataset.seccion,
+            });
+            fetch(`${ctxLinea.dataset.url}?${params.toString()}`)
+                .then((response) => {
+                    if (!response.ok) {
+                        throw new Error(`La solicitud de tendencia respondió ${response.status}.`);
+                    }
+                    return response.json();
+                })
+                .then((data) => {
+                    chartLinea.data.datasets[0].data = data.tendencia_valores;
+                    chartLinea.update();
+                    if (data.errores_lectura.length) {
+                        status.textContent = data.errores_lectura.join(' ');
+                    } else if (data.tendencia_valores.some((value) => value !== null)) {
+                        status.textContent = 'Tendencia histórica actualizada.';
+                    } else {
+                        status.textContent = 'No hay datos de tendencia para los filtros seleccionados.';
+                    }
+                })
+                .catch((error) => {
+                    status.textContent = 'No se pudo cargar la tendencia histórica.';
+                    console.error('Error al cargar la tendencia del dashboard.', error);
+                });
+        }
     }
 });
 </script>

@@ -1,14 +1,17 @@
 import csv
+import hashlib
 import re
 import unicodedata
 from zipfile import BadZipFile
 from decimal import Decimal, InvalidOperation
+from django.core.cache import cache
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
 from django.db.models import Avg, Q
 from django.utils import timezone
 from django.urls import reverse
+from django.views.decorators.http import require_GET
 import openpyxl
 from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
@@ -197,40 +200,6 @@ def dashboard_view(request):
 
     tendencia_labels = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic']
     tendencia_valores = [None] * 12
-    if hoja_seleccionada:
-        archivos_por_mes = {}
-        for item in archivos.filter(ano=ano_filtro).order_by('mes', '-subido_el', '-id'):
-            archivos_por_mes.setdefault(item.mes, item)
-        for mes_idx, archivo_mes in archivos_por_mes.items():
-            if mes_idx == mes_filtro and not errores_lectura:
-                datos_mes = mediciones
-            else:
-                try:
-                    if not archivo_mes.archivo.storage.exists(archivo_mes.archivo.name):
-                        raise FileNotFoundError(
-                            f"No existe el archivo guardado para {archivo_mes.nombre_original}."
-                        )
-                    hojas_mes = listar_hojas_archivo(archivo_mes)
-                    if hoja_seleccionada not in {hoja['codigo'] for hoja in hojas_mes}:
-                        continue
-                    detalle_mes = _analizar_sin_totales(archivo_mes, hoja_seleccionada)
-                    datos_mes = _construir_avances_rem(
-                        detalle_mes,
-                        ano_filtro,
-                        mes_idx,
-                        hoja_seleccionada,
-                        seccion_seleccionada,
-                    )
-                except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
-                    errores_lectura.append(
-                        f"No se pudo calcular la tendencia de {archivo_mes.nombre_original}: {exc}"
-                    )
-                    continue
-            if datos_mes:
-                promedio_mes = sum(
-                    (item['porcentaje'] for item in datos_mes), Decimal('0')
-                ) / len(datos_mes)
-                tendencia_valores[mes_idx - 1] = round(float(promedio_mes), 1)
 
     return render(request, 'reportes/dashboard.html', {
         'mediciones': mediciones,
@@ -253,6 +222,118 @@ def dashboard_view(request):
         'tendencia_labels': tendencia_labels,
         'tendencia_valores': tendencia_valores,
     })
+
+
+@login_required
+@require_GET
+def dashboard_tendencia_view(request):
+    raw_ano = request.GET.get('ano', '')
+    hoja = request.GET.get('hoja', '').strip()
+    seccion = request.GET.get('seccion', '')
+    if not raw_ano.isdigit() or not hoja:
+        return JsonResponse({'error': 'Año y hoja REM son obligatorios.'}, status=400)
+
+    ano = int(raw_ano)
+    if not _codigo_hoja_permitido(request, hoja):
+        raise Http404("La hoja REM seleccionada no está disponible.")
+
+    archivos_por_mes = {}
+    for archivo in ArchivoREM.objects.filter(ano=ano).order_by(
+        'mes', '-subido_el', '-id',
+    ):
+        archivos_por_mes.setdefault(archivo.mes, archivo)
+
+    if not archivos_por_mes:
+        return JsonResponse({'tendencia_valores': [None] * 12, 'errores_lectura': []})
+
+    existencia_archivos = {}
+    errores_storage = {}
+    for mes, archivo in archivos_por_mes.items():
+        try:
+            existencia_archivos[mes] = bool(
+                archivo.archivo
+                and archivo.archivo.storage.exists(archivo.archivo.name)
+            )
+        except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
+            existencia_archivos[mes] = False
+            errores_storage[mes] = str(exc)
+
+    metas_revision = tuple(
+        (mes, titulo, tipo, str(valor))
+        for mes, titulo, tipo, valor in MetaMensualProgresionREM.objects.filter(
+            ano=ano,
+            hoja=hoja,
+        ).order_by('mes', 'seccion', 'tipo_control').values_list(
+            'mes', 'seccion', 'tipo_control', 'valor_meta',
+        )
+    )
+    archivos_revision = tuple(
+        (
+            mes,
+            archivo.id,
+            archivo.archivo.name if archivo.archivo else '',
+            archivo.subido_el.isoformat() if archivo.subido_el else '',
+            existencia_archivos[mes],
+        )
+        for mes, archivo in archivos_por_mes.items()
+    )
+    revision = repr((ano, hoja, seccion, archivos_revision, metas_revision))
+    cache_key = 'dashboard-trend-v1:' + hashlib.sha256(
+        revision.encode('utf-8')
+    ).hexdigest()
+
+    if not errores_storage:
+        tendencia_cacheada = cache.get(cache_key)
+        if tendencia_cacheada is not None:
+            return JsonResponse(tendencia_cacheada)
+
+    tendencia_valores = [None] * 12
+    errores_lectura = []
+    fallo_lectura = False
+    for mes, archivo in archivos_por_mes.items():
+        if not existencia_archivos[mes]:
+            if mes in errores_storage:
+                error = errores_storage[mes]
+            else:
+                error = f"No existe el archivo guardado para {archivo.nombre_original}."
+            errores_lectura.append(
+                f"No se pudo calcular la tendencia de {archivo.nombre_original}: {error}"
+            )
+            continue
+
+        try:
+            hojas_mes = _hojas_permitidas(request, archivo)
+            if hoja not in {item['codigo'] for item in hojas_mes}:
+                continue
+            detalle_mes = _analizar_sin_totales(archivo, hoja)
+            datos_mes = _construir_avances_rem(
+                detalle_mes,
+                ano,
+                mes,
+                hoja,
+                seccion,
+            )
+        except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
+            fallo_lectura = True
+            errores_lectura.append(
+                f"No se pudo calcular la tendencia de {archivo.nombre_original}: {exc}"
+            )
+            continue
+
+        if datos_mes:
+            promedio_mes = sum(
+                (item['porcentaje'] for item in datos_mes), Decimal('0')
+            ) / len(datos_mes)
+            tendencia_valores[mes - 1] = round(float(promedio_mes), 1)
+
+    respuesta = {
+        'tendencia_valores': tendencia_valores,
+        'errores_lectura': errores_lectura,
+    }
+    if not errores_storage and not fallo_lectura:
+        cache.set(cache_key, respuesta, timeout=60 * 60)
+
+    return JsonResponse(respuesta)
 
 
 def _construir_avances_rem(detalle, ano, mes, hoja, seccion_filtro=''):
@@ -387,17 +468,24 @@ def _dashboard_jefatura_view(request, perfil):
     )
 
 
+def _codigo_hoja_permitido(request, codigo):
+    perfil = getattr(request.user, 'perfil', None)
+    if request.user.is_superuser or not (perfil and perfil.es_jefe_programa):
+        return True
+    programa = perfil.programa_asignado
+    if not programa or not programa.codigo.startswith('REM-'):
+        return False
+    codigo_hoja = programa.codigo[len('REM-'):]
+    return codigo == codigo_hoja
+
+
 def _hojas_permitidas(request, archivo):
     """Hojas REM visibles: un jefe de programa solo ve la hoja de su programa (REM-<hoja>)."""
     hojas = listar_hojas_archivo(archivo)
-    perfil = getattr(request.user, 'perfil', None)
-    if request.user.is_superuser or not (perfil and perfil.es_jefe_programa):
-        return hojas
-    programa = perfil.programa_asignado
-    if not programa or not programa.codigo.startswith('REM-'):
-        return []
-    codigo_hoja = programa.codigo[len('REM-'):]
-    return [hoja for hoja in hojas if hoja['codigo'] == codigo_hoja]
+    return [
+        hoja for hoja in hojas
+        if _codigo_hoja_permitido(request, hoja['codigo'])
+    ]
 
 
 SECCIONES_A03 = {

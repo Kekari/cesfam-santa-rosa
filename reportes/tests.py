@@ -1,5 +1,6 @@
 from django.test import TestCase, Client
 from django.contrib.auth.models import User
+from django.core.cache import cache
 from django.urls import reverse
 from decimal import Decimal
 from io import BytesIO
@@ -2625,6 +2626,7 @@ class TablaREMUniformeTests(TestCase):
 
 class DashboardProgresionREMTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.client = Client()
         user = User.objects.create_user(username='dashboard_rem_test', password='password123')
         user.perfil.rol = 'DIRECTORA'
@@ -2700,6 +2702,12 @@ class DashboardProgresionREMTests(TestCase):
         self._crear_meta('SECCIÓN A: Controles de salud', 'Control cumplido', 10)
         self._crear_meta('SECCIÓN A: Controles de salud', 'Control no cumplido', 10)
         self._crear_meta('SECCIÓN B: Controles ciclo vital', 'Control en riesgo', 10)
+        ArchivoREM.objects.create(
+            archivo='rem_uploads/test-enero.xlsx',
+            nombre_original='REM enero.xlsx',
+            ano=2026,
+            mes=1,
+        )
 
         response = self.client.get(reverse('dashboard'), {
             'ano': 2026,
@@ -2708,6 +2716,12 @@ class DashboardProgresionREMTests(TestCase):
         })
 
         self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'id="chartLineaStatus"')
+        self.assertContains(
+            response,
+            f'data-url="{reverse("dashboard_tendencia")}"',
+        )
+        self.assertEqual(analizar_archivo_mock.call_count, 1)
         self.assertEqual(response.context['total_indicadores'], 3)
         self.assertEqual(response.context['cumplidas_count'], 1)
         self.assertEqual(response.context['en_riesgo_count'], 1)
@@ -2723,6 +2737,44 @@ class DashboardProgresionREMTests(TestCase):
             'Sin meta',
             [item['tipo_control'] for item in response.context['mediciones']],
         )
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_tendencia_dashboard_se_calcula_una_vez_y_se_reutiliza(
+        self,
+        analizar_archivo_mock,
+        listar_hojas_mock,
+        _storage_exists_mock,
+    ):
+        listar_hojas_mock.return_value = [{
+            'codigo': 'A01',
+            'titulo': 'REM-01 Controles de salud',
+        }]
+        analizar_archivo_mock.return_value = self.detalle
+        self._crear_meta('SECCIÓN A: Controles de salud', 'Control cumplido', 10)
+        self._crear_meta('SECCIÓN A: Controles de salud', 'Control no cumplido', 10)
+        self._crear_meta('SECCIÓN B: Controles ciclo vital', 'Control en riesgo', 10)
+        parametros = {'ano': 2026, 'hoja': 'A01'}
+
+        primera_respuesta = self.client.get(reverse('dashboard_tendencia'), parametros)
+        segunda_respuesta = self.client.get(reverse('dashboard_tendencia'), parametros)
+
+        self.assertEqual(primera_respuesta.status_code, 200)
+        self.assertEqual(primera_respuesta.json()['tendencia_valores'][1], 90)
+        self.assertEqual(segunda_respuesta.status_code, 200)
+        self.assertEqual(segunda_respuesta.json(), primera_respuesta.json())
+        self.assertEqual(analizar_archivo_mock.call_count, 1)
+        self.assertEqual(listar_hojas_mock.call_count, 1)
+
+        MetaMensualProgresionREM.objects.filter(
+            mes=2,
+            tipo_control='Control cumplido',
+        ).update(valor_meta=20)
+        tercera_respuesta = self.client.get(reverse('dashboard_tendencia'), parametros)
+
+        self.assertEqual(tercera_respuesta.json()['tendencia_valores'][1], 73.3)
+        self.assertEqual(analizar_archivo_mock.call_count, 2)
 
     @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
     @patch('reportes.views.listar_hojas_archivo')
