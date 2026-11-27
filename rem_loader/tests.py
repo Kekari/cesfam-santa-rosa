@@ -1854,6 +1854,39 @@ class REMWorkbookAnalysisTests(TestCase):
         )
         workbook.close()
 
+    def test_rem_a04_section_b_initializes_section_code(self):
+        workbook = Workbook()
+        hoja = workbook.active
+        hoja.title = 'A04'
+        hoja['A6'] = 'REM-A04'
+        hoja['A8'] = 'SECCIÓN B: Consultas de profesionales'
+        hoja['A9'] = 'Tipo de control'
+        hoja['C9'] = 'TOTAL'
+        hoja['F10'] = '0 - 4 años'
+        hoja['G10'] = '5 - 9 años'
+        hoja['C11'] = 'Ambos'
+        hoja['D11'] = 'Hombres'
+        hoja['E11'] = 'Mujeres'
+        hoja['A13'] = 'Control de salud'
+        hoja['B13'] = 'Médico/a'
+        hoja['C13'] = 3
+        hoja['D13'] = 1
+        hoja['E13'] = 2
+        hoja['F13'] = 1
+        hoja['G13'] = 2
+
+        detalle = parsear_hoja_rem(hoja)
+
+        seccion_b = next(
+            seccion for seccion in detalle['secciones']
+            if seccion['titulo'].startswith('SECCION B')
+        )
+        self.assertEqual(
+            seccion_b['tablas'][0]['titulo'],
+            'Consultas de profesionales no médicos',
+        )
+        workbook.close()
+
     def test_rem_a04_unique_columns_are_available_for_the_summary_table(self):
         workbook = Workbook()
         hoja = workbook.active

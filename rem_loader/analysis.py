@@ -3415,6 +3415,9 @@ def _reemplazar_tabla_a04_b_e(sections, rows, prefijo):
         ),
         len(rows),
     )
+    codigo_match = re.match(r'SECCI[ÓO]N\s+([A-Z])(?:\.\d+)?\b', _normalized_text(prefijo))
+    codigo = codigo_match.group(1) if codigo_match else ''
+
     if codigo == 'Q':
         rangos = [
             ('0 - 4 años', 5),
@@ -3555,8 +3558,6 @@ def _reemplazar_tabla_a04_b_e(sections, rows, prefijo):
             'es_seccion_qx': False,
         }]
         return
-    codigo = re.match(r'SECCI[ÓO]N\s+([A-Z])(?:\.\d+)?\b', _normalized_text(prefijo))
-    codigo = codigo.group(1) if codigo else ''
 
     if codigo == 'B':
         header_row = rows[inicio + 1]
