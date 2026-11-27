@@ -924,6 +924,14 @@ class TablaREMUniformeTests(TestCase):
                 'archivo': archivo.id, 'hoja': codigo, 'seccion': titulo_seccion,
             })
             self.assertEqual(response.status_code, 200)
+            self.assertContains(response, 'id="remFocusToggle"')
+            self.assertContains(response, 'class="filter-group rem-analysis-filter-grid"')
+            for filtro in ('archivo', 'hoja', 'seccion', 'tipo-control', 'edad'):
+                self.assertContains(response, f'id="rem-filter-{filtro}"')
+            self.assertLess(
+                response.content.index(b'id="remAnalysisFilters"'),
+                response.content.index(b'id="remFocusToggle"'),
+            )
             tabla = response.context['detalle']['secciones'][0]['tablas'][0]
             self.assertIn('matriz_tabular', tabla)
 

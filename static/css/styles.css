@@ -399,6 +399,91 @@ body {
   color: var(--text-muted);
 }
 
+.rem-analysis-filter-bar {
+  display: block;
+  max-width: 560px;
+  margin-right: auto;
+  padding: 20px;
+}
+
+.rem-analysis-filter-heading {
+  margin-bottom: 16px;
+}
+
+.rem-analysis-filter-heading h2 {
+  margin: 0 0 4px;
+  color: var(--text-main);
+  font-size: 16px;
+}
+
+.rem-analysis-filter-heading p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.rem-analysis-filter-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: 14px;
+}
+
+.rem-analysis-filter-item {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 7px;
+}
+
+.rem-analysis-filter-item label,
+.rem-analysis-focus-label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-main);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rem-analysis-filter-step {
+  display: inline-flex;
+  width: 23px;
+  height: 23px;
+  flex: 0 0 23px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.rem-analysis-filter-item .form-select {
+  width: 100%;
+  min-width: 0;
+  min-height: 42px;
+}
+
+.rem-analysis-focus-item {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 7px;
+  padding: 10px 12px;
+  border: 1px solid #bae6fd;
+  border-radius: var(--radius-sm);
+  background: #f0f9ff;
+}
+
+.rem-analysis-focus-item .btn {
+  min-height: 40px;
+}
+
 .form-select, .form-control {
   border: 1px solid var(--border-color);
   border-radius: var(--radius-sm);
@@ -492,6 +577,42 @@ body {
 
 .custom-table tr:hover td {
   background-color: #f8fafc;
+}
+
+.custom-table th.rem-focus-selected,
+.custom-table td.rem-focus-selected,
+.custom-table tr:hover td.rem-focus-selected {
+  background-color: #e0f2fe;
+  color: #075985;
+  box-shadow: inset 0 0 0 2px #38bdf8;
+}
+
+body.rem-focus-mode .custom-table thead th,
+body.rem-focus-mode .custom-table tbody td {
+  cursor: pointer;
+}
+
+.rem-focus-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.rem-focus-toggle[aria-pressed="true"] {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: #ffffff;
+}
+
+.rem-focus-status {
+  margin-bottom: 0;
+  font-size: 12px;
+}
+
+@media (max-width: 560px) {
+  .rem-analysis-filter-bar {
+    padding: 16px;
+  }
 }
 
 .custom-table.a09-f-table th:nth-child(n+3),

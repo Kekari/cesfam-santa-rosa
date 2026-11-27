@@ -6,12 +6,15 @@
 
 {% block content %}
 
-<div class="filter-bar">
-    <form method="get" class="filter-group" id="remAnalysisFilters">
-        <div class="filter-item">
-            <i class="fas fa-file-excel"></i>
-            <span>Archivo:</span>
-            <select name="archivo" class="form-select" onchange="this.form.hoja.value=''; this.form.seccion.value=''; this.form.edad.value=''; this.form.tipo_control.value=''; this.form.submit()">
+<div class="filter-bar rem-analysis-filter-bar">
+    <div class="rem-analysis-filter-heading">
+        <h2>Filtros de análisis</h2>
+        <p>Elige archivo y hoja; luego acota por sección, tipo de control y rango etario.</p>
+    </div>
+    <form method="get" class="filter-group rem-analysis-filter-grid" id="remAnalysisFilters" aria-label="Filtros de análisis REM">
+        <div class="filter-item rem-analysis-filter-item">
+            <label for="rem-filter-archivo"><span class="rem-analysis-filter-step">01</span> Archivo:</label>
+            <select id="rem-filter-archivo" name="archivo" class="form-select" onchange="this.form.hoja.value=''; this.form.seccion.value=''; this.form.edad.value=''; this.form.tipo_control.value=''; this.form.submit()">
                 {% for archivo in archivos %}
                 <option value="{{ archivo.id }}" {% if archivo_seleccionado and archivo.id == archivo_seleccionado.id %}selected{% endif %}>
                     {{ archivo.nombre_original }} — {{ archivo.get_mes_display }} {{ archivo.ano }}
@@ -19,10 +22,9 @@
                 {% endfor %}
             </select>
         </div>
-        <div class="filter-item">
-            <i class="fas fa-table-cells"></i>
-            <span>Hoja REM:</span>
-            <select name="hoja" class="form-select" onchange="this.form.seccion.value=''; this.form.edad.value=''; this.form.tipo_control.value=''; this.form.submit()">
+        <div class="filter-item rem-analysis-filter-item">
+            <label for="rem-filter-hoja"><span class="rem-analysis-filter-step">02</span> Hoja REM:</label>
+            <select id="rem-filter-hoja" name="hoja" class="form-select" onchange="this.form.seccion.value=''; this.form.edad.value=''; this.form.tipo_control.value=''; this.form.submit()">
                 {% for hoja in hojas %}
                 <option value="{{ hoja.codigo }}" {% if hoja.codigo == hoja_seleccionada %}selected{% endif %}>
                     {{ hoja.titulo }}
@@ -30,10 +32,9 @@
                 {% endfor %}
             </select>
         </div>
-        <div class="filter-item">
-            <i class="fas fa-layer-group"></i>
-            <span>Sección REM:</span>
-            <select name="seccion" class="form-select" onchange="this.form.tipo_control.value=''; this.form.edad.value=''; this.form.submit()">
+        <div class="filter-item rem-analysis-filter-item">
+            <label for="rem-filter-seccion"><span class="rem-analysis-filter-step">03</span> Sección REM:</label>
+            <select id="rem-filter-seccion" name="seccion" class="form-select" onchange="this.form.tipo_control.value=''; this.form.edad.value=''; this.form.submit()">
                 <option value="">Todas las secciones</option>
                 {% for seccion in secciones_disponibles %}
                 <option value="{{ seccion.titulo }}" {% if seccion.titulo == seccion_seleccionada %}selected{% endif %}>
@@ -42,26 +43,35 @@
                 {% endfor %}
             </select>
         </div>
-        <div class="filter-item">
-            <i class="fas fa-filter"></i>
-            <span>Tipo de control:</span>
-            <select name="tipo_control" class="form-select" onchange="this.form.edad.value=''; this.form.submit()">
+        <div class="filter-item rem-analysis-filter-item">
+            <label for="rem-filter-tipo-control"><span class="rem-analysis-filter-step">04</span> Tipo de control:</label>
+            <select id="rem-filter-tipo-control" name="tipo_control" class="form-select" onchange="this.form.edad.value=''; this.form.submit()">
                 <option value="">Todos los tipos</option>
                 {% for tipo in tipos_control_disponibles %}
                     <option value="{{ tipo }}" {% if tipo == tipo_control_seleccionado %}selected{% endif %}>{{ tipo }}</option>
                 {% endfor %}
             </select>
         </div>
-        <div class="filter-item">
-            <i class="fas fa-child-reaching"></i>
-            <span>Rango etario:</span>
-            <select name="edad" class="form-select" onchange="this.form.submit()">
+        <div class="filter-item rem-analysis-filter-item">
+            <label for="rem-filter-edad"><span class="rem-analysis-filter-step">05</span> Rango etario:</label>
+            <select id="rem-filter-edad" name="edad" class="form-select" onchange="this.form.submit()">
                 <option value="">Todos los rangos</option>
                 {% for rango in rangos_disponibles %}
                     <option value="{{ rango }}" {% if rango == rango_seleccionado %}selected{% endif %}>{{ rango }}</option>
                 {% endfor %}
             </select>
         </div>
+        {% if archivo_seleccionado and detalle %}
+        <div class="rem-analysis-focus-item">
+            <span class="rem-analysis-focus-label"><span class="rem-analysis-filter-step">06</span> Resaltado:</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="remFocusToggle" aria-pressed="false" aria-describedby="remFocusStatus">
+                <i class="fas fa-crosshairs" aria-hidden="true"></i> Focus
+            </button>
+            <p class="text-muted rem-focus-status" id="remFocusStatus" aria-live="polite">
+                Pulsa Focus y selecciona un encabezado para resaltar una columna, o una fila para resaltar una categoría.
+            </p>
+        </div>
+        {% endif %}
     </form>
 </div>
 
@@ -81,7 +91,9 @@
             <i class="fas fa-file-waveform" style="color: var(--primary);"></i>
             <span>{{ hoja_display }}</span>
         </div>
-        <span class="badge badge-info">{{ archivo_seleccionado.get_mes_display }} {{ archivo_seleccionado.ano }}</span>
+        <div class="rem-focus-header">
+            <span class="badge badge-info">{{ archivo_seleccionado.get_mes_display }} {{ archivo_seleccionado.ano }}</span>
+        </div>
     </div>
     <div class="card-body">
         <p class="text-muted">
@@ -5106,4 +5118,106 @@
     {% endif %}
 </div>
 {% endif %}
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(() => {
+    const focusButton = document.getElementById('remFocusToggle');
+    if (!focusButton) return;
+
+    const status = document.getElementById('remFocusStatus');
+    const tables = Array.from(document.querySelectorAll('.card .custom-table'));
+    let focusMode = false;
+
+    function clearFocus() {
+        tables.forEach((table) => {
+            table.querySelectorAll('.rem-focus-selected').forEach((cell) => {
+                cell.classList.remove('rem-focus-selected');
+            });
+        });
+    }
+
+    function makeGrid(table) {
+        const rows = Array.from(table.rows);
+        const grid = [];
+        rows.forEach((row, rowIndex) => {
+            grid[rowIndex] = grid[rowIndex] || [];
+            let columnIndex = 0;
+            Array.from(row.cells).forEach((cell) => {
+                while (grid[rowIndex][columnIndex]) columnIndex += 1;
+                const rowEnd = Math.min(rows.length, rowIndex + Math.max(cell.rowSpan, 1));
+                const columnEnd = columnIndex + Math.max(cell.colSpan, 1);
+                for (let rowOffset = rowIndex; rowOffset < rowEnd; rowOffset += 1) {
+                    grid[rowOffset] = grid[rowOffset] || [];
+                    for (let columnOffset = columnIndex; columnOffset < columnEnd; columnOffset += 1) {
+                        grid[rowOffset][columnOffset] = cell;
+                    }
+                }
+                columnIndex = columnEnd;
+            });
+        });
+        return grid;
+    }
+
+    function highlightColumn(table, headerCell) {
+        const grid = makeGrid(table);
+        const headerRowIndex = headerCell.parentElement.rowIndex;
+        const columns = [];
+        (grid[headerRowIndex] || []).forEach((cell, columnIndex) => {
+            if (cell === headerCell) columns.push(columnIndex);
+        });
+        grid.forEach((row) => {
+            columns.forEach((columnIndex) => {
+                const cell = row[columnIndex];
+                if (cell) cell.classList.add('rem-focus-selected');
+            });
+        });
+    }
+
+    function highlightRow(table, cell) {
+        const grid = makeGrid(table);
+        const rowIndex = cell.parentElement.rowIndex;
+        const rowEnd = Math.min(grid.length, rowIndex + Math.max(cell.rowSpan, 1));
+        for (let currentRow = rowIndex; currentRow < rowEnd; currentRow += 1) {
+            (grid[currentRow] || []).forEach((rowCell) => {
+                if (rowCell) rowCell.classList.add('rem-focus-selected');
+            });
+        }
+    }
+
+    focusButton.addEventListener('click', () => {
+        focusMode = !focusMode;
+        focusButton.setAttribute('aria-pressed', String(focusMode));
+        document.body.classList.toggle('rem-focus-mode', focusMode);
+        focusButton.innerHTML = focusMode
+            ? '<i class="fas fa-crosshairs" aria-hidden="true"></i> Salir de Focus'
+            : '<i class="fas fa-crosshairs" aria-hidden="true"></i> Focus';
+        if (focusMode) {
+            status.textContent = 'Modo Focus activo: selecciona un encabezado para resaltar una columna o una fila para resaltar una categoría.';
+        } else {
+            clearFocus();
+            status.textContent = 'Pulsa Focus y selecciona un encabezado para resaltar una columna, o una fila para resaltar una categoría.';
+        }
+    });
+
+    tables.forEach((table) => {
+        table.addEventListener('click', (event) => {
+            if (!focusMode) return;
+            const cell = event.target.closest('th, td');
+            if (!cell || !table.contains(cell)) return;
+            event.stopPropagation();
+
+            clearFocus();
+            if (cell.tagName === 'TH' && cell.closest('thead')) {
+                highlightColumn(table, cell);
+                status.textContent = 'Columna resaltada. Selecciona otra fila o columna, o pulsa Salir de Focus.';
+            } else {
+                highlightRow(table, cell);
+                status.textContent = 'Fila resaltada. Selecciona otra fila o columna, o pulsa Salir de Focus.';
+            }
+        });
+    });
+})();
+</script>
 {% endblock %}
