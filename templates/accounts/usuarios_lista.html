@@ -27,6 +27,7 @@
                         <th>Rol Institucional</th>
                         <th>Programa Asignado</th>
                         <th>Correo</th>
+                        <th>Acceso</th>
                         <th style="text-align: right;">Acciones</th>
                     </tr>
                 </thead>
@@ -53,16 +54,35 @@
                             {% endif %}
                         </td>
                         <td>{{ u.email }}</td>
+                        <td>
+                            {% if u.perfil.acceso_bloqueado %}
+                                <span class="badge badge-danger">Bloqueado</span>
+                            {% else %}
+                                <span class="badge badge-success">Activo</span>
+                            {% endif %}
+                            <small class="text-muted" style="display: block;">
+                                Intentos fallidos: {{ u.perfil.intentos_fallidos_login }}
+                            </small>
+                        </td>
                         <td style="text-align: right;">
                             <a href="{% url 'usuario_editar' u.id %}" class="btn btn-secondary btn-sm" title="Editar">
                                 <i class="fas fa-pen-to-square"></i>
                                 Editar
                             </a>
+                            {% if u.perfil.acceso_bloqueado %}
+                            <form method="post" action="{% url 'usuario_desbloquear' u.id %}" style="display: inline;">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-primary btn-sm">
+                                    <i class="fas fa-unlock"></i>
+                                    Desbloquear
+                                </button>
+                            </form>
+                            {% endif %}
                         </td>
                     </tr>
                     {% empty %}
                     <tr>
-                        <td colspan="7" style="text-align: center; padding: 30px; color: #94a3b8;">
+                        <td colspan="8" style="text-align: center; padding: 30px; color: #94a3b8;">
                             No hay usuarios registrados.
                         </td>
                     </tr>

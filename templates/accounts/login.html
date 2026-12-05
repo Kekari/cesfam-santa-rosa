@@ -4,21 +4,21 @@
 {% block title %}Iniciar Sesión - CESFAM Santa Rosa{% endblock %}
 
 {% block auth_content %}
-<div style="min-height: 100vh; width: 100vw; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 20px;">
-    <div style="background: #ffffff; border-radius: var(--radius-lg); width: 100%; max-width: 440px; box-shadow: var(--shadow-lg); overflow: hidden;">
-        <div style="background: linear-gradient(135deg, #0284c7, #0ea5e9); padding: 36px 30px; text-align: center; color: #ffffff;">
-            <div style="width: 60px; height: 60px; background: rgba(255, 255, 255, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 16px auto; font-size: 28px;">
+<div style="min-height: 100vh; width: 100vw; display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #0f172a 0%, #1e293b 100%); padding: 24px;">
+    <div style="background: #ffffff; border-radius: var(--radius-lg); width: 100%; max-width: 560px; box-shadow: var(--shadow-lg); overflow: hidden;">
+        <div style="background: linear-gradient(135deg, #0284c7, #0ea5e9); padding: 46px 40px; text-align: center; color: #ffffff;">
+            <div style="width: 76px; height: 76px; background: rgba(255, 255, 255, 0.2); border-radius: 50%; display: flex; align-items: center; justify-content: center; margin: 0 auto 20px auto; font-size: 34px;">
                 <i class="fas fa-heart-pulse"></i>
             </div>
-            <h2 style="font-size: 22px; font-weight: 700; margin-bottom: 4px;">CESFAM Santa Rosa</h2>
-            <p style="font-size: 13px; opacity: 0.9;">Plataforma de Cumplimiento de Metas Sanitarias</p>
+            <h2 style="font-size: 27px; font-weight: 700; margin-bottom: 8px;">CESFAM Santa Rosa</h2>
+            <p style="font-size: 15px; opacity: 0.9;">Plataforma de Cumplimiento de Metas Sanitarias</p>
         </div>
 
-        <div style="padding: 32px 30px;">
+        <div style="padding: 42px 44px;">
             {% if messages %}
-            <div style="margin-bottom: 20px;">
+            <div style="margin-bottom: 26px;">
                 {% for message in messages %}
-                <div class="alert alert-{{ message.tags }}" style="margin-bottom: 8px;">
+                <div class="alert alert-{{ message.tags }} login-alert" style="margin-bottom: 8px;">
                     <i class="fas fa-circle-exclamation" style="margin-right: 6px;"></i>
                     {{ message }}
                 </div>
@@ -26,29 +26,29 @@
             </div>
             {% endif %}
 
-            <form method="post" action="{% url 'login' %}">
+            <form method="post" action="{% url 'login' %}" class="login-form">
                 {% csrf_token %}
-                <div style="margin-bottom: 18px;">
-                    <label style="display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px;">Usuario</label>
+                <div style="margin-bottom: 24px;">
+                    <label style="display: block; font-size: 16px; font-weight: 600; color: #334155; margin-bottom: 9px;">Usuario</label>
                     <div style="position: relative;">
                         {{ form.username }}
                     </div>
                 </div>
 
-                <div style="margin-bottom: 24px;">
-                    <label style="display: block; font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px;">Contraseña</label>
+                <div style="margin-bottom: 30px;">
+                    <label style="display: block; font-size: 16px; font-weight: 600; color: #334155; margin-bottom: 9px;">Contraseña</label>
                     <div style="position: relative;">
                         {{ form.password }}
                     </div>
                 </div>
 
-                <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; padding: 12px; font-size: 15px; border-radius: var(--radius-md);">
+                <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center; padding: 16px; font-size: 17px; border-radius: var(--radius-md);">
                     <i class="fas fa-lock-open"></i>
                     Ingresar al Sistema
                 </button>
             </form>
 
-            <div style="margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--border-color); text-align: center; font-size: 11px; color: #94a3b8;">
+            <div style="margin-top: 30px; padding-top: 22px; border-top: 1px solid var(--border-color); text-align: center; font-size: 12px; color: #94a3b8;">
                 Departamento de Salud Municipal &bull; Temuco, Chile
             </div>
         </div>

@@ -2,7 +2,7 @@
 
 {% block title %}Progresión REM - CESFAM Santa Rosa{% endblock %}
 {% block page_title %}Progresión de datos REM{% endblock %}
-{% block page_subtitle %}Metas y avance mensual por hoja, sección y tipo de control{% endblock %}
+{% block page_subtitle %}Metas y avance mensual y anual por hoja, sección y tipo de control{% endblock %}
 
 {% block content %}
 <div class="filter-bar">
@@ -53,6 +53,15 @@
                 {% endfor %}
             </select>
         </div>
+        <div class="filter-item">
+            <i class="fas fa-calendar"></i>
+            <label for="rem-annual-year">Año para el cálculo anual:</label>
+            <select id="rem-annual-year" name="ano_anual" class="form-select" onchange="this.form.submit()">
+                {% for ano in anos_disponibles %}
+                <option value="{{ ano }}" {% if ano == ano_anual %}selected{% endif %}>{{ ano }}</option>
+                {% endfor %}
+            </select>
+        </div>
     </form>
 </div>
 
@@ -68,7 +77,7 @@
     <div class="card-header">
         <div class="card-title">
             <i class="fas fa-bullseye" style="color: var(--primary);"></i>
-            <span>Metas mensuales y avance</span>
+            <span>Metas y avance mensual y anual</span>
         </div>
         <span class="badge badge-info">{{ archivo_seleccionado.get_mes_display }} {{ archivo_seleccionado.ano }}</span>
     </div>
@@ -76,7 +85,8 @@
         <p class="text-muted">
             Se muestran las secciones y tipos de control disponibles en la hoja seleccionada.
             Define una meta para el mes del archivo; el porcentaje compara el total informado ese mes con esa meta,
-            sin acumular otros meses ni rangos etarios.
+            sin acumular otros meses ni rangos etarios. El avance anual suma los totales de los meses cargados
+            del año seleccionado y los compara con su meta anual.
         </p>
     </div>
 </div>
@@ -93,55 +103,114 @@
     {% for item in grupo.list %}
     <div class="card-body" style="border-top: 1px solid var(--border-color);">
         <h3 style="font-size: 15px; margin-bottom: 14px;">{{ item.tipo_control }}</h3>
-        <form id="{{ item.form_id }}" method="post" class="filter-group">
-            {% csrf_token %}
-            <input type="hidden" name="archivo" value="{{ archivo_seleccionado.id }}">
-            <input type="hidden" name="hoja" value="{{ hoja_seleccionada }}">
-            <input type="hidden" name="seccion" value="{{ seccion_seleccionada }}">
-            <input type="hidden" name="tipo_control" value="{{ tipo_control_seleccionado }}">
-            <input type="hidden" name="meta_seccion" value="{{ item.seccion }}">
-            <input type="hidden" name="meta_tipo_control" value="{{ item.tipo_control }}">
-            <div class="filter-item">
-                <label for="meta-{{ item.form_id }}">Meta mensual:</label>
-                <input id="meta-{{ item.form_id }}" name="valor_meta"                 type="number" min="1" step="1" inputmode="numeric"
-                                       class="form-control" value="{% if item.meta != None %}{{ item.meta|floatformat:0 }}{% endif %}" required>
-            </div>
-            <button type="submit" class="btn btn-primary">
-                <i class="fas fa-save"></i> Guardar meta
-            </button>
-        </form>
-        <div class="stats-grid" style="margin: 18px 0;">
-            <div class="stat-card">
-                <div class="stat-value">{{ item.total|floatformat:-2 }}</div>
-                <div class="stat-label">Total del mes</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-value">{% if item.meta != None %}{{ item.meta|floatformat:-2 }}{% else %}—{% endif %}</div>
-                <div class="stat-label">Meta para {{ mes_display }}</div>
-            </div>
-            <div class="stat-card">
-                <div class="stat-value">{% if item.porcentaje != None %}{{ item.porcentaje|floatformat:1 }}%{% else %}—{% endif %}</div>
-                <div class="stat-label">Avance mensual</div>
-            </div>
+        <div class="rem-progress-comparison">
+            <section class="rem-progress-panel">
+                <h4>Avance mensual</h4>
+                <form id="{{ item.form_id }}" method="post" class="filter-group">
+                    {% csrf_token %}
+                    <input type="hidden" name="tipo_meta" value="mensual">
+                    <input type="hidden" name="archivo" value="{{ archivo_seleccionado.id }}">
+                    <input type="hidden" name="ano_anual" value="{{ ano_anual }}">
+                    <input type="hidden" name="hoja" value="{{ hoja_seleccionada }}">
+                    <input type="hidden" name="seccion" value="{{ seccion_seleccionada }}">
+                    <input type="hidden" name="tipo_control" value="{{ tipo_control_seleccionado }}">
+                    <input type="hidden" name="meta_seccion" value="{{ item.seccion }}">
+                    <input type="hidden" name="meta_tipo_control" value="{{ item.tipo_control }}">
+                    <div class="filter-item">
+                        <label for="meta-{{ item.form_id }}">Meta mensual:</label>
+                        <input id="meta-{{ item.form_id }}" name="valor_meta" type="number" min="1" step="1" inputmode="numeric"
+                               class="form-control" value="{% if item.meta != None %}{{ item.meta|floatformat:0 }}{% endif %}" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Guardar meta mensual
+                    </button>
+                </form>
+                <div class="stats-grid" style="margin: 18px 0;">
+                    <div class="stat-card">
+                        <div class="stat-value">{{ item.total|floatformat:-2 }}</div>
+                        <div class="stat-label">Total del mes</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">{% if item.meta != None %}{{ item.meta|floatformat:-2 }}{% else %}—{% endif %}</div>
+                        <div class="stat-label">Meta para {{ mes_display }}</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">{% if item.porcentaje != None %}{{ item.porcentaje|floatformat:1 }}%{% else %}—{% endif %}</div>
+                        <div class="stat-label">Avance mensual</div>
+                    </div>
+                </div>
+                {% if item.meta != None %}
+                <div id="{{ item.chart_id }}" class="rem-progress-track" role="progressbar"
+                     aria-valuemin="0" aria-valuemax="100"
+                     aria-valuenow="{{ item.ancho_avance|floatformat:1 }}"
+                     aria-label="Realizado {{ item.total }} de una meta mensual de {{ item.meta }}: {{ item.porcentaje|floatformat:1 }} por ciento">
+                    <div class="rem-progress-fill" style="width: {{ item.ancho_avance|floatformat:'2u' }}%;"></div>
+                </div>
+                <div class="rem-progress-summary">
+                    <span>{{ item.porcentaje|floatformat:0 }}% de avance</span>
+                    <span>{{ item.total|floatformat:-2 }} / {{ item.meta|floatformat:-2 }}</span>
+                </div>
+                <div class="text-muted rem-progress-caption">
+                    Realizado: {{ item.total|floatformat:-2 }} de {{ item.meta|floatformat:-2 }} (meta del mes)
+                </div>
+                {% else %}
+                <div class="alert alert-info">Ingresa la meta mensual para visualizar su gráfico de avance.</div>
+                {% endif %}
+            </section>
+            <section class="rem-progress-panel rem-progress-panel-annual">
+                <h4>Avance anual · {{ ano_anual }}</h4>
+                <form id="{{ item.form_anual_id }}" method="post" class="filter-group">
+                    {% csrf_token %}
+                    <input type="hidden" name="tipo_meta" value="anual">
+                    <input type="hidden" name="archivo" value="{{ archivo_seleccionado.id }}">
+                    <input type="hidden" name="ano_anual" value="{{ ano_anual }}">
+                    <input type="hidden" name="hoja" value="{{ hoja_seleccionada }}">
+                    <input type="hidden" name="seccion" value="{{ seccion_seleccionada }}">
+                    <input type="hidden" name="tipo_control" value="{{ tipo_control_seleccionado }}">
+                    <input type="hidden" name="meta_seccion" value="{{ item.seccion }}">
+                    <input type="hidden" name="meta_tipo_control" value="{{ item.tipo_control }}">
+                    <div class="filter-item">
+                        <label for="meta-{{ item.form_anual_id }}">Meta anual:</label>
+                        <input id="meta-{{ item.form_anual_id }}" name="valor_meta_anual" type="number" min="1" step="1" inputmode="numeric"
+                               class="form-control" value="{% if item.meta_anual != None %}{{ item.meta_anual|floatformat:0 }}{% endif %}" required>
+                    </div>
+                    <button type="submit" class="btn btn-primary">
+                        <i class="fas fa-save"></i> Guardar meta anual
+                    </button>
+                </form>
+                <div class="stats-grid" style="margin: 18px 0;">
+                    <div class="stat-card">
+                        <div class="stat-value">{{ item.total_anual|floatformat:-2 }}</div>
+                        <div class="stat-label">Total acumulado {{ ano_anual }}</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">{% if item.meta_anual != None %}{{ item.meta_anual|floatformat:-2 }}{% else %}—{% endif %}</div>
+                        <div class="stat-label">Meta anual</div>
+                    </div>
+                    <div class="stat-card">
+                        <div class="stat-value">{% if item.porcentaje_anual != None %}{{ item.porcentaje_anual|floatformat:1 }}%{% else %}—{% endif %}</div>
+                        <div class="stat-label">Avance anual</div>
+                    </div>
+                </div>
+                {% if item.meta_anual != None %}
+                <div class="rem-progress-track rem-progress-track-annual" role="progressbar"
+                     aria-valuemin="0" aria-valuemax="100"
+                     aria-valuenow="{{ item.ancho_avance_anual|floatformat:1 }}"
+                     aria-label="Realizado {{ item.total_anual }} de una meta anual de {{ item.meta_anual }}: {{ item.porcentaje_anual|floatformat:1 }} por ciento">
+                    <div class="rem-progress-fill rem-progress-fill-annual" style="width: {{ item.ancho_avance_anual|floatformat:'2u' }}%;"></div>
+                </div>
+                <div class="rem-progress-summary">
+                    <span>{{ item.porcentaje_anual|floatformat:0 }}% de avance anual</span>
+                    <span>{{ item.total_anual|floatformat:-2 }} / {{ item.meta_anual|floatformat:-2 }}</span>
+                </div>
+                <div class="text-muted rem-progress-caption">
+                    Realizado: {{ item.total_anual|floatformat:-2 }} de {{ item.meta_anual|floatformat:-2 }} (meta anual)
+                </div>
+                {% else %}
+                <div class="alert alert-info">Ingresa la meta anual para visualizar su gráfico de avance.</div>
+                {% endif %}
+            </section>
         </div>
-        {% if item.meta != None %}
-        <div id="{{ item.chart_id }}" class="rem-progress-track" role="progressbar"
-             aria-valuemin="0" aria-valuemax="100"
-             aria-valuenow="{{ item.ancho_avance|floatformat:1 }}"
-             aria-label="Realizado {{ item.total }} de una meta de {{ item.meta }}: {{ item.porcentaje|floatformat:1 }} por ciento"
-        >
-            <div class="rem-progress-fill" style="width: {{ item.ancho_avance|floatformat:'2u' }}%;"></div>
-        </div>
-        <div style="max-width: 700px; display: flex; justify-content: space-between; margin-top: 6px; font-weight: 700;">
-            <span>{{ item.porcentaje|floatformat:0 }}% de avance</span>
-            <span>{{ item.total|floatformat:-2 }} / {{ item.meta|floatformat:-2 }}</span>
-        </div>
-        <div class="text-muted" style="margin-top: 8px;">
-            Realizado: {{ item.total|floatformat:-2 }} de {{ item.meta|floatformat:-2 }} (meta)
-        </div>
-        {% else %}
-        <div class="alert alert-info">Ingresa la meta mensual de este tipo de control para visualizar su gráfico de avance.</div>
-        {% endif %}
     </div>
     {% empty %}
     <div class="card-body">

@@ -13,6 +13,14 @@ class PerfilUsuario(models.Model):
     rol = models.CharField(max_length=30, choices=ROL_CHOICES, default='JEFE_PROGRAMA')
     rut = models.CharField(max_length=15, blank=True, verbose_name="RUT")
     telefono = models.CharField(max_length=20, blank=True, verbose_name="Teléfono")
+    intentos_fallidos_login = models.PositiveSmallIntegerField(
+        default=0,
+        verbose_name="Intentos fallidos de inicio de sesión",
+    )
+    acceso_bloqueado = models.BooleanField(
+        default=False,
+        verbose_name="Acceso bloqueado",
+    )
     
     # Para Jefes de Programa:
     programa_asignado = models.ForeignKey(

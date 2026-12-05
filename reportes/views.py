@@ -21,9 +21,13 @@ from metas.models import ProgramaSalud, MetaSanitaria, IndicadorMeta
 from rem_loader.models import (
     RegistroMedicionREM,
     ArchivoREM,
+    MetaProgresionREM,
     MetaMensualProgresionREM,
 )
-from rem_loader.analysis import analizar_archivo, listar_hojas_archivo
+from rem_loader.analysis import (
+    analizar_archivo,
+    listar_hojas_archivo,
+)
 from auditoria.models import registrar_evento
 
 
@@ -2491,6 +2495,7 @@ def rem_analisis_view(request):
 @login_required
 def rem_progresion_view(request):
     archivos = list(ArchivoREM.objects.order_by('-ano', '-mes', '-subido_el', '-id'))
+    anos_disponibles = sorted({item.ano for item in archivos}, reverse=True)
     archivo_id = request.GET.get('archivo') or request.POST.get('archivo', '')
     archivo = None
     if archivo_id:
@@ -2510,6 +2515,12 @@ def rem_progresion_view(request):
     hoja_seleccionada = request.GET.get('hoja') or request.POST.get('hoja', '')
     seccion_seleccionada = request.GET.get('seccion') or request.POST.get('seccion', '')
     tipo_control_seleccionado = request.GET.get('tipo_control') or request.POST.get('tipo_control', '')
+    raw_ano_anual = request.GET.get('ano_anual') or request.POST.get('ano_anual', '')
+    ano_anual = (
+        int(raw_ano_anual)
+        if raw_ano_anual.isdigit() and int(raw_ano_anual) in anos_disponibles
+        else archivo.ano if archivo else None
+    )
     hoja_display = ''
     error_meta = ''
 
@@ -2540,7 +2551,6 @@ def rem_progresion_view(request):
             detalle_seleccionado = _analizar_sin_totales(archivo, hoja_seleccionada)
         except (OSError, BadZipFile, InvalidFileException, ValueError) as exc:
             errores_lectura.append(f"No se pudo analizar {archivo.nombre_original}: {exc}")
-
     if detalle_seleccionado:
         secciones_disponibles = [
             {
@@ -2583,6 +2593,7 @@ def rem_progresion_view(request):
     if request.method == 'POST':
         seccion_meta = request.POST.get('meta_seccion', '')
         tipo_meta = request.POST.get('meta_tipo_control', '')
+        tipo_meta_objetivo = request.POST.get('tipo_meta', 'mensual')
         seccion_valida = next(
             (
                 item for item in secciones_disponibles
@@ -2591,36 +2602,60 @@ def rem_progresion_view(request):
             ),
             None,
         )
-        raw_meta = request.POST.get('valor_meta', '').strip()
+        raw_meta = request.POST.get(
+            'valor_meta_anual' if tipo_meta_objetivo == 'anual' else 'valor_meta',
+            '',
+        ).strip()
         try:
-            if not seccion_valida or not re.fullmatch(r'\d{1,10}', raw_meta):
+            if (
+                not seccion_valida
+                or not re.fullmatch(r'\d{1,10}', raw_meta)
+                or tipo_meta_objetivo not in {'mensual', 'anual'}
+                or (tipo_meta_objetivo == 'anual' and ano_anual is None)
+            ):
                 raise InvalidOperation
             valor_meta = Decimal(int(raw_meta))
             if valor_meta <= 0:
                 raise InvalidOperation
-            MetaMensualProgresionREM.objects.update_or_create(
-                ano=archivo.ano,
-                mes=archivo.mes,
-                hoja=hoja_seleccionada,
-                seccion=seccion_meta,
-                tipo_control=tipo_meta,
+            modelo_meta = (
+                MetaProgresionREM
+                if tipo_meta_objetivo == 'anual'
+                else MetaMensualProgresionREM
+            )
+            criterios_meta = {
+                'ano': ano_anual if tipo_meta_objetivo == 'anual' else archivo.ano,
+                'hoja': hoja_seleccionada,
+                'seccion': seccion_meta,
+                'tipo_control': tipo_meta,
+            }
+            if tipo_meta_objetivo == 'mensual':
+                criterios_meta['mes'] = archivo.mes
+            modelo_meta.objects.update_or_create(
+                **criterios_meta,
                 defaults={'valor_meta': valor_meta},
             )
             query = request.POST.copy()
             for field in (
                 'csrfmiddlewaretoken',
                 'valor_meta',
+                'valor_meta_anual',
                 'meta_seccion',
                 'meta_tipo_control',
+                'tipo_meta',
             ):
                 query.pop(field, None)
             return HttpResponseRedirect(
                 f"{reverse('rem_progresion')}?{query.urlencode()}"
             )
         except (InvalidOperation, ValueError):
-            error_meta = "Ingresa una meta mensual como número entero mayor que cero."
+            error_meta = (
+                "Ingresa una meta anual como número entero mayor que cero."
+                if tipo_meta_objetivo == 'anual'
+                else "Ingresa una meta mensual como número entero mayor que cero."
+            )
 
     metas_mes = {}
+    metas_ano = {}
     if archivo and hoja_seleccionada:
         metas_mes = {
             (meta.seccion, meta.tipo_control): meta
@@ -2630,6 +2665,59 @@ def rem_progresion_view(request):
                 hoja=hoja_seleccionada,
             )
         }
+    if ano_anual is not None and hoja_seleccionada:
+        metas_ano = {
+            (meta.seccion, meta.tipo_control): meta
+            for meta in MetaProgresionREM.objects.filter(
+                ano=ano_anual,
+                hoja=hoja_seleccionada,
+            )
+        }
+
+    totales_ano = {}
+    if detalle_seleccionado and ano_anual is not None:
+        controles = [
+            (seccion['titulo'], tipo_control)
+            for seccion in secciones_disponibles
+            if not seccion_seleccionada or seccion['titulo'] == seccion_seleccionada
+            for tipo_control in seccion['tipos_control']
+            if not tipo_control_seleccionado or tipo_control == tipo_control_seleccionado
+        ]
+        totales_ano = {control: Decimal('0') for control in controles}
+        archivos_ano_por_mes = {}
+        for archivo_ano in archivos:
+            if archivo_ano.ano == ano_anual:
+                archivos_ano_por_mes.setdefault(archivo_ano.mes, archivo_ano)
+
+        for archivo_ano in archivos_ano_por_mes.values():
+            if not archivo_ano.archivo.storage.exists(archivo_ano.archivo.name):
+                errores_lectura.append(
+                    f"No existe el archivo guardado para {archivo_ano.nombre_original} "
+                    f"({archivo_ano.get_mes_display()} {ano_anual})."
+                )
+                continue
+            try:
+                if archivo_ano.id == archivo.id:
+                    detalle_ano = detalle_seleccionado
+                else:
+                    hojas_ano = _hojas_permitidas(request, archivo_ano)
+                    if hoja_seleccionada not in {hoja['codigo'] for hoja in hojas_ano}:
+                        continue
+                    detalle_ano = _analizar_sin_totales(archivo_ano, hoja_seleccionada)
+                for seccion, tipo_control in controles:
+                    totales_ano[(seccion, tipo_control)] += _total_seccion_control_rem(
+                        detalle_ano,
+                        seccion,
+                        tipo_control,
+                    )
+            except (
+                OSError, BadZipFile, InvalidFileException, ValueError,
+                KeyError, InvalidOperation,
+            ) as exc:
+                errores_lectura.append(
+                    f"No se pudo incluir {archivo_ano.nombre_original} "
+                    f"({archivo_ano.get_mes_display()} {ano_anual}) en el cálculo anual: {exc}"
+                )
 
     if detalle_seleccionado:
         for seccion in secciones_disponibles:
@@ -2639,6 +2727,7 @@ def rem_progresion_view(request):
                 if tipo_control_seleccionado and tipo_control != tipo_control_seleccionado:
                     continue
                 meta = metas_mes.get((seccion['titulo'], tipo_control))
+                meta_anual = metas_ano.get((seccion['titulo'], tipo_control))
                 total_mes = _total_seccion_control_rem(
                     detalle_seleccionado,
                     seccion['titulo'],
@@ -2656,8 +2745,35 @@ def rem_progresion_view(request):
                         min(float(total_mes / meta.valor_meta * 100), 100)
                         if meta else 0
                     ),
+                    'total_anual': totales_ano.get(
+                        (seccion['titulo'], tipo_control),
+                        Decimal('0'),
+                    ),
+                    'meta_anual': meta_anual.valor_meta if meta_anual else None,
+                    'porcentaje_anual': (
+                        float(
+                            totales_ano.get(
+                                (seccion['titulo'], tipo_control),
+                                Decimal('0'),
+                            ) / meta_anual.valor_meta * 100
+                        )
+                        if meta_anual else None
+                    ),
+                    'ancho_avance_anual': (
+                        min(
+                            float(
+                                totales_ano.get(
+                                    (seccion['titulo'], tipo_control),
+                                    Decimal('0'),
+                                ) / meta_anual.valor_meta * 100
+                            ),
+                            100,
+                        )
+                        if meta_anual else 0
+                    ),
                     'chart_id': f"chart-{len(progresiones)}",
                     'form_id': f"form-{len(progresiones)}",
+                    'form_anual_id': f"form-anual-{len(progresiones)}",
                 })
 
     return render(request, 'reportes/rem_progresion.html', {
@@ -2670,6 +2786,8 @@ def rem_progresion_view(request):
         'seccion_seleccionada': seccion_seleccionada,
         'tipos_control_disponibles': tipos_control_disponibles,
         'tipo_control_seleccionado': tipo_control_seleccionado,
+        'anos_disponibles': anos_disponibles,
+        'ano_anual': ano_anual,
         'progresiones': progresiones,
         'mes_display': archivo.get_mes_display() if archivo else '',
         'errores_lectura': errores_lectura,

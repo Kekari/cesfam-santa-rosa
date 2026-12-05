@@ -4,17 +4,18 @@ from django.core.cache import cache
 from django.urls import reverse
 from decimal import Decimal
 from io import BytesIO
-from unittest.mock import patch
+from unittest.mock import call, patch
 import csv
 import openpyxl
 from metas.models import ProgramaSalud, MetaSanitaria, IndicadorMeta, MapeoCeldaREM
 from rem_loader.models import (
     ArchivoREM,
     RegistroMedicionREM,
+    MetaProgresionREM,
     MetaMensualProgresionREM,
 )
 from rem_loader.services import procesar_archivo_rem
-from rem_loader.analysis import parsear_hoja_rem
+from rem_loader.analysis import parsear_hoja_rem, listar_hojas_rem
 from reportes.views import (
     _completar_totales_sexo_a06, _matriz_rem_a06, _matriz_rem_a07,
     _matriz_etaria_horizontal, _matriz_tabular_rem,
@@ -2965,7 +2966,88 @@ class ProgresionREMTests(TestCase):
         self.assertContains(response, 'id="chart-0"')
         self.assertContains(response, 'width: 66.67%;')
         self.assertContains(response, '67% de avance')
-        self.assertContains(response, 'Realizado: 12 de 18 (meta)')
+        self.assertContains(response, 'Realizado: 12 de 18 (meta del mes)')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_calcula_avance_anual_sumando_los_meses_cargados(
+        self,
+        analizar_archivo_mock,
+        listar_hojas_mock,
+        _storage_exists_mock,
+    ):
+        listar_hojas_mock.return_value = [{
+            'codigo': 'A01',
+            'titulo': 'REM-01 Controles de salud',
+        }]
+        analizar_archivo_mock.side_effect = (
+            lambda archivo, _hoja: self.detalles_por_archivo[archivo.id]
+        )
+        MetaProgresionREM.objects.create(
+            ano=2026,
+            hoja='A01',
+            seccion='SECCIÓN A: Controles de salud',
+            tipo_control='Control cardiovascular',
+            valor_meta=44,
+        )
+
+        response = self.client.get(reverse('rem_progresion'), {
+            'archivo': self.archivo_febrero.id,
+            'hoja': 'A01',
+            'seccion': 'SECCIÓN A: Controles de salud',
+            'tipo_control': 'Control cardiovascular',
+            'ano_anual': 2026,
+        })
+
+        self.assertEqual(response.status_code, 200)
+        progresion = response.context['progresiones'][0]
+        self.assertEqual(progresion['total_anual'], Decimal('22'))
+        self.assertEqual(progresion['meta_anual'], Decimal('44'))
+        self.assertEqual(progresion['porcentaje_anual'], 50)
+        self.assertEqual(progresion['ancho_avance_anual'], 50)
+        self.assertContains(response, 'rem-progress-fill-annual')
+        self.assertContains(response, 'width: 50.00%;')
+        self.assertContains(response, 'Avance anual · 2026')
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_guarda_meta_anual_independiente_de_la_mensual(
+        self,
+        analizar_archivo_mock,
+        listar_hojas_mock,
+        _storage_exists_mock,
+    ):
+        listar_hojas_mock.return_value = [{
+            'codigo': 'A01',
+            'titulo': 'REM-01 Controles de salud',
+        }]
+        analizar_archivo_mock.side_effect = (
+            lambda archivo, _hoja: self.detalles_por_archivo[archivo.id]
+        )
+
+        response = self.client.post(reverse('rem_progresion'), {
+            'archivo': self.archivo_febrero.id,
+            'ano_anual': 2026,
+            'hoja': 'A01',
+            'seccion': 'SECCIÓN A: Controles de salud',
+            'tipo_control': 'Control cardiovascular',
+            'meta_seccion': 'SECCIÓN A: Controles de salud',
+            'meta_tipo_control': 'Control cardiovascular',
+            'tipo_meta': 'anual',
+            'valor_meta_anual': '120',
+        })
+
+        self.assertEqual(response.status_code, 302)
+        meta = MetaProgresionREM.objects.get(
+            ano=2026,
+            hoja='A01',
+            seccion='SECCIÓN A: Controles de salud',
+            tipo_control='Control cardiovascular',
+        )
+        self.assertEqual(meta.valor_meta, Decimal('120'))
+        self.assertFalse(MetaMensualProgresionREM.objects.exists())
 
     @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
     @patch('reportes.views.listar_hojas_archivo')

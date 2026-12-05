@@ -1,0 +1,27 @@
+<div class="not-found-page {% if user.is_authenticated %}not-found-authenticated{% else %}not-found-public{% endif %}">
+    <section class="not-found-card" aria-labelledby="notFoundTitle">
+        <div class="not-found-icon" aria-hidden="true">
+            <i class="fas fa-compass"></i>
+        </div>
+        <p class="not-found-code">404</p>
+        <h2 id="notFoundTitle">Esta página no existe</h2>
+        <p class="not-found-description">
+            La dirección que intentas visitar no está disponible. Puedes volver a la sección anterior.
+        </p>
+        <a class="btn btn-primary" id="notFoundReturnButton" href="{{ return_url }}">
+            <i class="fas fa-arrow-left" aria-hidden="true"></i>
+            {% if user.is_authenticated %}Volver al sistema{% else %}Ir al inicio de sesión{% endif %}
+        </a>
+    </section>
+</div>
+{% if user.is_authenticated %}
+<script>
+    const notFoundReturnButton = document.getElementById('notFoundReturnButton');
+    if (notFoundReturnButton && !document.referrer && window.history.length > 1) {
+        notFoundReturnButton.addEventListener('click', function (event) {
+            event.preventDefault();
+            window.history.back();
+        });
+    }
+</script>
+{% endif %}

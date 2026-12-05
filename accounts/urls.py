@@ -7,4 +7,5 @@ urlpatterns = [
     path('usuarios/', views.usuarios_lista, name='usuarios_lista'),
     path('usuarios/crear/', views.usuario_crear, name='usuario_crear'),
     path('usuarios/<int:user_id>/editar/', views.usuario_editar, name='usuario_editar'),
+    path('usuarios/<int:user_id>/desbloquear/', views.usuario_desbloquear, name='usuario_desbloquear'),
 ]
