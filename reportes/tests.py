@@ -2962,6 +2962,9 @@ class ProgresionREMTests(TestCase):
         self.assertEqual(len(response.context['progresiones']), 1)
         self.assertEqual(response.context['progresiones'][0]['total'], Decimal('12'))
         self.assertAlmostEqual(response.context['progresiones'][0]['porcentaje'], 66.6667, places=3)
+        self.assertContains(response, 'Guardar todas las metas ingresadas')
+        self.assertContains(response, 'Guardar meta mensual')
+        self.assertContains(response, 'Guardar meta anual')
         self.assertContains(response, 'Avance mensual')
         self.assertContains(response, 'id="chart-0"')
         self.assertContains(response, 'width: 66.67%;')
@@ -3164,3 +3167,79 @@ class ProgresionREMTests(TestCase):
             MetaMensualProgresionREM.objects.get(mes=2).valor_meta,
             Decimal('200'),
         )
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_guardado_general_asigna_cada_meta_a_su_control_y_periodo(
+        self,
+        analizar_archivo_mock,
+        listar_hojas_mock,
+        _storage_exists_mock,
+    ):
+        listar_hojas_mock.return_value = [{
+            'codigo': 'A01',
+            'titulo': 'REM-01 Controles de salud',
+        }]
+        analizar_archivo_mock.side_effect = (
+            lambda archivo, _hoja: self.detalles_por_archivo[archivo.id]
+        )
+
+        response = self.client.post(reverse('rem_progresion'), {
+            'archivo': self.archivo_febrero.id,
+            'ano_anual': 2026,
+            'hoja': 'A01',
+            'guardar_general': '1',
+            'valor_meta_mensual_0': '101',
+            'valor_meta_mensual_1': '202',
+            'valor_meta_anual_0': '303',
+        })
+
+        self.assertEqual(response.status_code, 302)
+        metas_mensuales = {
+            meta.tipo_control: meta.valor_meta
+            for meta in MetaMensualProgresionREM.objects.all()
+        }
+        self.assertEqual(metas_mensuales, {
+            'Control cardiovascular': Decimal('101'),
+            'Control infantil': Decimal('202'),
+        })
+        metas_anuales = {
+            meta.tipo_control: meta.valor_meta
+            for meta in MetaProgresionREM.objects.all()
+        }
+        self.assertEqual(metas_anuales, {
+            'Control cardiovascular': Decimal('303'),
+        })
+
+    @patch('django.core.files.storage.FileSystemStorage.exists', return_value=True)
+    @patch('reportes.views.listar_hojas_archivo')
+    @patch('reportes.views.analizar_archivo')
+    def test_guardado_individual_no_guarda_los_otros_campos_del_formulario(
+        self,
+        analizar_archivo_mock,
+        listar_hojas_mock,
+        _storage_exists_mock,
+    ):
+        listar_hojas_mock.return_value = [{
+            'codigo': 'A01',
+            'titulo': 'REM-01 Controles de salud',
+        }]
+        analizar_archivo_mock.side_effect = (
+            lambda archivo, _hoja: self.detalles_por_archivo[archivo.id]
+        )
+
+        response = self.client.post(reverse('rem_progresion'), {
+            'archivo': self.archivo_febrero.id,
+            'ano_anual': 2026,
+            'hoja': 'A01',
+            'guardar_individual': 'anual_1',
+            'valor_meta_anual_1': '501',
+            'valor_meta_mensual_0': '888',
+        })
+
+        self.assertEqual(response.status_code, 302)
+        meta = MetaProgresionREM.objects.get()
+        self.assertEqual(meta.tipo_control, 'Control infantil')
+        self.assertEqual(meta.valor_meta, Decimal('501'))
+        self.assertFalse(MetaMensualProgresionREM.objects.exists())

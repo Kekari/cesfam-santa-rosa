@@ -5,6 +5,7 @@ import unicodedata
 from zipfile import BadZipFile
 from decimal import Decimal, InvalidOperation
 from django.core.cache import cache
+from django.db import transaction
 from django.shortcuts import render
 from django.contrib.auth.decorators import login_required
 from django.http import Http404, HttpResponse, HttpResponseRedirect, JsonResponse
@@ -2510,6 +2511,7 @@ def rem_progresion_view(request):
     hojas = []
     secciones_disponibles = []
     tipos_control_disponibles = []
+    controles_visibles = []
     progresiones = []
     errores_lectura = []
     hoja_seleccionada = request.GET.get('hoja') or request.POST.get('hoja', '')
@@ -2590,50 +2592,109 @@ def rem_progresion_view(request):
         if tipo_control_seleccionado and tipo_control_seleccionado not in tipos_control_disponibles:
             raise Http404("El tipo de control seleccionado no existe en la hoja o sección REM.")
 
+        controles_visibles = [
+            (seccion['titulo'], tipo_control)
+            for seccion in secciones_disponibles
+            if not seccion_seleccionada or seccion['titulo'] == seccion_seleccionada
+            for tipo_control in seccion['tipos_control']
+            if not tipo_control_seleccionado or tipo_control == tipo_control_seleccionado
+        ]
+
     if request.method == 'POST':
-        seccion_meta = request.POST.get('meta_seccion', '')
-        tipo_meta = request.POST.get('meta_tipo_control', '')
-        tipo_meta_objetivo = request.POST.get('tipo_meta', 'mensual')
-        seccion_valida = next(
-            (
-                item for item in secciones_disponibles
-                if item['titulo'] == seccion_meta
-                and tipo_meta in item['tipos_control']
-            ),
-            None,
-        )
-        raw_meta = request.POST.get(
-            'valor_meta_anual' if tipo_meta_objetivo == 'anual' else 'valor_meta',
-            '',
-        ).strip()
+        accion_general = 'guardar_general' in request.POST
+        accion_individual = request.POST.get('guardar_individual', '')
+        metas_a_guardar = []
+
         try:
-            if (
-                not seccion_valida
-                or not re.fullmatch(r'\d{1,10}', raw_meta)
-                or tipo_meta_objetivo not in {'mensual', 'anual'}
-                or (tipo_meta_objetivo == 'anual' and ano_anual is None)
-            ):
+            if accion_general:
+                for indice, (seccion_meta, tipo_meta) in enumerate(controles_visibles):
+                    for tipo_meta_objetivo, nombre_campo in (
+                        ('mensual', f'valor_meta_mensual_{indice}'),
+                        ('anual', f'valor_meta_anual_{indice}'),
+                    ):
+                        raw_meta = request.POST.get(nombre_campo, '').strip()
+                        if raw_meta:
+                            metas_a_guardar.append((
+                                seccion_meta, tipo_meta, tipo_meta_objetivo, raw_meta,
+                            ))
+            elif accion_individual:
+                coincidencia = re.fullmatch(r'(mensual|anual)_(\d+)', accion_individual)
+                if not coincidencia:
+                    raise InvalidOperation
+                tipo_meta_objetivo, indice = coincidencia.group(1), int(coincidencia.group(2))
+                if indice >= len(controles_visibles):
+                    raise InvalidOperation
+                seccion_meta, tipo_meta = controles_visibles[indice]
+                nombre_campo = (
+                    f'valor_meta_mensual_{indice}'
+                    if tipo_meta_objetivo == 'mensual'
+                    else f'valor_meta_anual_{indice}'
+                )
+                metas_a_guardar.append((
+                    seccion_meta,
+                    tipo_meta,
+                    tipo_meta_objetivo,
+                    request.POST.get(nombre_campo, '').strip(),
+                ))
+            else:
+                seccion_meta = request.POST.get('meta_seccion', '')
+                tipo_meta = request.POST.get('meta_tipo_control', '')
+                tipo_meta_objetivo = request.POST.get('tipo_meta', 'mensual')
+                metas_a_guardar.append((
+                    seccion_meta,
+                    tipo_meta,
+                    tipo_meta_objetivo,
+                    request.POST.get(
+                        'valor_meta_anual' if tipo_meta_objetivo == 'anual' else 'valor_meta',
+                        '',
+                    ).strip(),
+                ))
+
+            if not metas_a_guardar:
                 raise InvalidOperation
-            valor_meta = Decimal(int(raw_meta))
-            if valor_meta <= 0:
-                raise InvalidOperation
-            modelo_meta = (
-                MetaProgresionREM
-                if tipo_meta_objetivo == 'anual'
-                else MetaMensualProgresionREM
-            )
-            criterios_meta = {
-                'ano': ano_anual if tipo_meta_objetivo == 'anual' else archivo.ano,
-                'hoja': hoja_seleccionada,
-                'seccion': seccion_meta,
-                'tipo_control': tipo_meta,
-            }
-            if tipo_meta_objetivo == 'mensual':
-                criterios_meta['mes'] = archivo.mes
-            modelo_meta.objects.update_or_create(
-                **criterios_meta,
-                defaults={'valor_meta': valor_meta},
-            )
+
+            metas_validadas = []
+            for seccion_meta, tipo_meta, tipo_meta_objetivo, raw_meta in metas_a_guardar:
+                seccion_valida = next(
+                    (
+                        item for item in secciones_disponibles
+                        if item['titulo'] == seccion_meta
+                        and tipo_meta in item['tipos_control']
+                    ),
+                    None,
+                )
+                if (
+                    not seccion_valida
+                    or not re.fullmatch(r'\d{1,10}', raw_meta)
+                    or tipo_meta_objetivo not in {'mensual', 'anual'}
+                    or (tipo_meta_objetivo == 'anual' and ano_anual is None)
+                ):
+                    raise InvalidOperation
+                valor_meta = Decimal(int(raw_meta))
+                if valor_meta <= 0:
+                    raise InvalidOperation
+                modelo_meta = (
+                    MetaProgresionREM
+                    if tipo_meta_objetivo == 'anual'
+                    else MetaMensualProgresionREM
+                )
+                criterios_meta = {
+                    'ano': ano_anual if tipo_meta_objetivo == 'anual' else archivo.ano,
+                    'hoja': hoja_seleccionada,
+                    'seccion': seccion_meta,
+                    'tipo_control': tipo_meta,
+                }
+                if tipo_meta_objetivo == 'mensual':
+                    criterios_meta['mes'] = archivo.mes
+                metas_validadas.append((modelo_meta, criterios_meta, valor_meta))
+
+            with transaction.atomic():
+                for modelo_meta, criterios_meta, valor_meta in metas_validadas:
+                    modelo_meta.objects.update_or_create(
+                        **criterios_meta,
+                        defaults={'valor_meta': valor_meta},
+                    )
+
             query = request.POST.copy()
             for field in (
                 'csrfmiddlewaretoken',
@@ -2642,17 +2703,18 @@ def rem_progresion_view(request):
                 'meta_seccion',
                 'meta_tipo_control',
                 'tipo_meta',
+                'guardar_general',
+                'guardar_individual',
             ):
                 query.pop(field, None)
+            for field in list(query):
+                if field.startswith('valor_meta_mensual_') or field.startswith('valor_meta_anual_'):
+                    query.pop(field, None)
             return HttpResponseRedirect(
                 f"{reverse('rem_progresion')}?{query.urlencode()}"
             )
         except (InvalidOperation, ValueError):
-            error_meta = (
-                "Ingresa una meta anual como número entero mayor que cero."
-                if tipo_meta_objetivo == 'anual'
-                else "Ingresa una meta mensual como número entero mayor que cero."
-            )
+            error_meta = "Ingresa metas como números enteros mayores que cero. En el guardado general, completa al menos una meta."
 
     metas_mes = {}
     metas_ano = {}
@@ -2676,13 +2738,7 @@ def rem_progresion_view(request):
 
     totales_ano = {}
     if detalle_seleccionado and ano_anual is not None:
-        controles = [
-            (seccion['titulo'], tipo_control)
-            for seccion in secciones_disponibles
-            if not seccion_seleccionada or seccion['titulo'] == seccion_seleccionada
-            for tipo_control in seccion['tipos_control']
-            if not tipo_control_seleccionado or tipo_control == tipo_control_seleccionado
-        ]
+        controles = controles_visibles
         totales_ano = {control: Decimal('0') for control in controles}
         archivos_ano_por_mes = {}
         for archivo_ano in archivos:
@@ -2734,6 +2790,7 @@ def rem_progresion_view(request):
                     tipo_control,
                 )
                 progresiones.append({
+                    'indice': len(progresiones),
                     'seccion': seccion['titulo'],
                     'tipo_control': tipo_control,
                     'total': total_mes,

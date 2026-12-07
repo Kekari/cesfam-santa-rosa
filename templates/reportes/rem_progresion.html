@@ -73,6 +73,18 @@
 {% endif %}
 
 {% if archivo_seleccionado and hoja_seleccionada %}
+<form id="remProgressionSaveForm" method="post">
+    {% csrf_token %}
+    <input type="hidden" name="archivo" value="{{ archivo_seleccionado.id }}">
+    <input type="hidden" name="ano_anual" value="{{ ano_anual }}">
+    <input type="hidden" name="hoja" value="{{ hoja_seleccionada }}">
+    <input type="hidden" name="seccion" value="{{ seccion_seleccionada }}">
+    <input type="hidden" name="tipo_control" value="{{ tipo_control_seleccionado }}">
+    <div style="margin: 16px 0;">
+        <button type="submit" class="btn btn-primary" name="guardar_general" value="1">
+            <i class="fas fa-save"></i> Guardar todas las metas ingresadas
+        </button>
+    </div>
 <div class="card">
     <div class="card-header">
         <div class="card-title">
@@ -106,25 +118,16 @@
         <div class="rem-progress-comparison">
             <section class="rem-progress-panel">
                 <h4>Avance mensual</h4>
-                <form id="{{ item.form_id }}" method="post" class="filter-group">
-                    {% csrf_token %}
-                    <input type="hidden" name="tipo_meta" value="mensual">
-                    <input type="hidden" name="archivo" value="{{ archivo_seleccionado.id }}">
-                    <input type="hidden" name="ano_anual" value="{{ ano_anual }}">
-                    <input type="hidden" name="hoja" value="{{ hoja_seleccionada }}">
-                    <input type="hidden" name="seccion" value="{{ seccion_seleccionada }}">
-                    <input type="hidden" name="tipo_control" value="{{ tipo_control_seleccionado }}">
-                    <input type="hidden" name="meta_seccion" value="{{ item.seccion }}">
-                    <input type="hidden" name="meta_tipo_control" value="{{ item.tipo_control }}">
+                <div class="filter-group">
                     <div class="filter-item">
                         <label for="meta-{{ item.form_id }}">Meta mensual:</label>
-                        <input id="meta-{{ item.form_id }}" name="valor_meta" type="number" min="1" step="1" inputmode="numeric"
-                               class="form-control" value="{% if item.meta != None %}{{ item.meta|floatformat:0 }}{% endif %}" required>
+                        <input id="meta-{{ item.form_id }}" name="valor_meta_mensual_{{ item.indice }}" type="number" min="1" step="1" inputmode="numeric"
+                               class="form-control" value="{% if item.meta != None %}{{ item.meta|floatformat:0 }}{% endif %}">
                     </div>
-                    <button type="submit" class="btn btn-primary">
+                    <button type="submit" class="btn btn-primary" name="guardar_individual" value="mensual_{{ item.indice }}">
                         <i class="fas fa-save"></i> Guardar meta mensual
                     </button>
-                </form>
+                </div>
                 <div class="stats-grid" style="margin: 18px 0;">
                     <div class="stat-card">
                         <div class="stat-value">{{ item.total|floatformat:-2 }}</div>
@@ -159,25 +162,16 @@
             </section>
             <section class="rem-progress-panel rem-progress-panel-annual">
                 <h4>Avance anual · {{ ano_anual }}</h4>
-                <form id="{{ item.form_anual_id }}" method="post" class="filter-group">
-                    {% csrf_token %}
-                    <input type="hidden" name="tipo_meta" value="anual">
-                    <input type="hidden" name="archivo" value="{{ archivo_seleccionado.id }}">
-                    <input type="hidden" name="ano_anual" value="{{ ano_anual }}">
-                    <input type="hidden" name="hoja" value="{{ hoja_seleccionada }}">
-                    <input type="hidden" name="seccion" value="{{ seccion_seleccionada }}">
-                    <input type="hidden" name="tipo_control" value="{{ tipo_control_seleccionado }}">
-                    <input type="hidden" name="meta_seccion" value="{{ item.seccion }}">
-                    <input type="hidden" name="meta_tipo_control" value="{{ item.tipo_control }}">
+                <div class="filter-group">
                     <div class="filter-item">
                         <label for="meta-{{ item.form_anual_id }}">Meta anual:</label>
-                        <input id="meta-{{ item.form_anual_id }}" name="valor_meta_anual" type="number" min="1" step="1" inputmode="numeric"
-                               class="form-control" value="{% if item.meta_anual != None %}{{ item.meta_anual|floatformat:0 }}{% endif %}" required>
+                        <input id="meta-{{ item.form_anual_id }}" name="valor_meta_anual_{{ item.indice }}" type="number" min="1" step="1" inputmode="numeric"
+                               class="form-control" value="{% if item.meta_anual != None %}{{ item.meta_anual|floatformat:0 }}{% endif %}">
                     </div>
-                    <button type="submit" class="btn btn-primary">
+                    <button type="submit" class="btn btn-primary" name="guardar_individual" value="anual_{{ item.indice }}">
                         <i class="fas fa-save"></i> Guardar meta anual
                     </button>
-                </form>
+                </div>
                 <div class="stats-grid" style="margin: 18px 0;">
                     <div class="stat-card">
                         <div class="stat-value">{{ item.total_anual|floatformat:-2 }}</div>
@@ -229,5 +223,6 @@
     {% endif %}
 </div>
 {% endfor %}
+</form>
 {% endif %}
 {% endblock %}
