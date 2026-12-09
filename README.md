@@ -14,6 +14,16 @@ Sistema web integral desarrollado para la gestión, parametrización, procesamie
 
 ## 🚀 Puesta en Marcha Rápida
 
+### Preparar el entorno en Windows
+Desde PowerShell, en la carpeta del proyecto:
+
+```powershell
+py -3.13 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+
+En los comandos siguientes, usa `.\.venv\Scripts\python.exe` en lugar de `python`, o activa el entorno virtual antes de ejecutarlos.
+
 ### 1. Conexión a MySQL (WAMP)
 Crea la base `cesfam_santa_rosa` en phpMyAdmin y configura el archivo [`.env`](.env) de la raíz, que es el único archivo de configuración del proyecto:
 
