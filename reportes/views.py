@@ -18,7 +18,7 @@ from openpyxl.utils.exceptions import InvalidFileException
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
 
-from metas.models import ProgramaSalud, MetaSanitaria, IndicadorMeta
+from metas.models import ProgramaSalud, MetaSanitaria, IndicadorMeta, MapeoCeldaREM
 from rem_loader.models import (
     RegistroMedicionREM,
     ArchivoREM,
@@ -386,13 +386,19 @@ def _construir_avances_rem(detalle, ano, mes, hoja, seccion_filtro=''):
 def _datos_dashboard_jefatura(request, perfil):
     programas = ProgramaSalud.objects.filter(activo=True)
     programa_asignado = perfil.programa_asignado
-    if programa_asignado:
-        programas = programas.filter(
-            Q(id=programa_asignado.id) | Q(es_transversal=True)
-        )
+    hoja_asignada = _codigo_hoja_asignado(perfil)
+
+    if hoja_asignada:
+        programas = ProgramaSalud.objects.none()
+        programas_ids = []
     else:
-        programas = programas.filter(es_transversal=True)
-    programas_ids = list(programas.values_list('id', flat=True))
+        if programa_asignado:
+            programas = programas.filter(
+                Q(id=programa_asignado.id) | Q(es_transversal=True)
+            )
+        else:
+            programas = programas.filter(es_transversal=True)
+        programas_ids = list(programas.values_list('id', flat=True))
 
     anos_disponibles = list(
         RegistroMedicionREM.objects.values_list('ano', flat=True)
@@ -407,16 +413,23 @@ def _datos_dashboard_jefatura(request, perfil):
     if not 1 <= mes <= 12:
         mes = 3
 
-    default_programa = str(programa_asignado.id) if programa_asignado else ''
-    programa_raw = request.GET.get('programa', default_programa)
-    permitted_ids = {str(programa_id) for programa_id in programas_ids}
-    programa = programa_raw if programa_raw in permitted_ids else default_programa
+    default_programa = '' if hoja_asignada else (
+        str(programa_asignado.id) if programa_asignado else ''
+    )
+    if hoja_asignada:
+        programa = ''
+    else:
+        programa_raw = request.GET.get('programa', default_programa)
+        permitted_ids = {str(programa_id) for programa_id in programas_ids}
+        programa = programa_raw if programa_raw in permitted_ids else default_programa
 
     mediciones = RegistroMedicionREM.objects.filter(
         ano=ano,
         mes=mes,
     ).select_related('indicador', 'indicador__meta', 'indicador__meta__programa')
-    if programa:
+    if hoja_asignada:
+        mediciones = _mediciones_por_hoja(mediciones, hoja_asignada)
+    elif programa:
         mediciones = mediciones.filter(indicador__meta__programa_id=programa)
     else:
         mediciones = mediciones.filter(indicador__meta__programa_id__in=programas_ids)
@@ -436,7 +449,9 @@ def _datos_dashboard_jefatura(request, perfil):
     tendencia = []
     for mes_idx in range(1, 13):
         qs_mes = RegistroMedicionREM.objects.filter(ano=ano, mes=mes_idx)
-        if programa:
+        if hoja_asignada:
+            qs_mes = _mediciones_por_hoja(qs_mes, hoja_asignada)
+        elif programa:
             qs_mes = qs_mes.filter(indicador__meta__programa_id=programa)
         else:
             qs_mes = qs_mes.filter(indicador__meta__programa_id__in=programas_ids)
@@ -456,6 +471,7 @@ def _datos_dashboard_jefatura(request, perfil):
         'meses_lista': MESES_REM,
         'ano_filtro': ano,
         'mes_filtro': mes,
+        'hoja_asignada': hoja_asignada,
         'programa_filtro': int(programa) if programa else None,
         'chart_labels': chart_labels,
         'chart_obtenido': chart_obtenido,
@@ -473,15 +489,40 @@ def _dashboard_jefatura_view(request, perfil):
     )
 
 
+def _codigo_hoja_asignado(perfil):
+    if not perfil or not perfil.programa_asignado:
+        return ''
+    codigo = perfil.programa_asignado.codigo.strip().upper()
+    if not codigo.startswith('REM-'):
+        return ''
+    return codigo[len('REM-'):].strip()
+
+
+def _mediciones_por_hoja(mediciones, codigo_hoja):
+    codigo_hoja = codigo_hoja.strip().upper()
+    if not codigo_hoja:
+        return mediciones.none()
+
+    indicador_ids = MapeoCeldaREM.objects.filter(
+        activo=True,
+        nombre_hoja__icontains=codigo_hoja,
+    ).values_list('indicador_id', flat=True)
+
+    return mediciones.filter(
+        Q(indicador_id__in=indicador_ids)
+        | Q(indicador__codigo__iexact=codigo_hoja)
+        | Q(indicador__codigo__icontains=f'REM-{codigo_hoja}')
+    ).distinct()
+
+
 def _codigo_hoja_permitido(request, codigo):
     perfil = getattr(request.user, 'perfil', None)
     if request.user.is_superuser or not (perfil and perfil.es_jefe_programa):
         return True
-    programa = perfil.programa_asignado
-    if not programa or not programa.codigo.startswith('REM-'):
+    codigo_hoja = _codigo_hoja_asignado(perfil)
+    if not codigo_hoja:
         return False
-    codigo_hoja = programa.codigo[len('REM-'):]
-    return codigo == codigo_hoja
+    return codigo.strip().upper() == codigo_hoja
 
 
 def _hojas_permitidas(request, archivo):
@@ -3009,7 +3050,7 @@ def reporte_comparativo_view(request):
     })
 
 
-def _datos_avance_exportacion(request):
+def _datos_avance_exportacion(request, hoja_override=None):
     anos_disponibles = list(
         ArchivoREM.objects.values_list('ano', flat=True).distinct().order_by('-ano')
     )
@@ -3022,7 +3063,7 @@ def _datos_avance_exportacion(request):
     archivo = ArchivoREM.objects.filter(ano=ano, mes=mes).order_by(
         '-subido_el', '-id'
     ).first()
-    hoja = request.GET.get('hoja', '')
+    hoja = hoja_override or request.GET.get('hoja', '')
     seccion = request.GET.get('seccion', '')
     if not archivo:
         return ano, mes, hoja, seccion, []
@@ -3059,58 +3100,6 @@ def _datos_avance_exportacion(request):
     return ano, mes, hoja, seccion, mediciones
 
 
-def _exportar_excel_jefatura(request, perfil):
-    datos = _datos_dashboard_jefatura(request, perfil)
-    workbook = openpyxl.Workbook()
-    worksheet = workbook.active
-    worksheet.title = f"Metas REM {datos['mes_filtro']}-{datos['ano_filtro']}"
-    headers = [
-        "Código Meta", "Programa", "Indicador", "Numerador", "Denominador",
-        "Resultado", "Meta Esperada", "% Cumplimiento", "Estado",
-    ]
-    worksheet.append(headers)
-    for medicion in datos['mediciones']:
-        estado = (
-            "CUMPLIDA" if medicion.cumplida
-            else "EN RIESGO" if medicion.en_riesgo
-            else "NO CUMPLIDA"
-        )
-        worksheet.append([
-            medicion.indicador.meta.codigo,
-            medicion.indicador.meta.programa.nombre,
-            medicion.indicador.nombre,
-            float(medicion.valor_numerador),
-            float(medicion.valor_denominador) if medicion.valor_denominador is not None else "",
-            float(medicion.resultado_calculado),
-            float(medicion.meta_esperada),
-            float(medicion.porcentaje_cumplimiento),
-            estado,
-        ])
-    for column in worksheet.columns:
-        worksheet.column_dimensions[get_column_letter(column[0].column)].width = max(
-            max(len(str(cell.value or '')) for cell in column) + 2,
-            12,
-        )
-
-    response = HttpResponse(
-        content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
-    )
-    response['Content-Disposition'] = (
-        f"attachment; filename=\"CESFAM_Metas_{datos['ano_filtro']}_M{datos['mes_filtro']}.xlsx\""
-    )
-    registrar_evento(
-        accion='EXPORTAR_EXCEL',
-        modulo='Reportes',
-        descripcion=(
-            f"Exportación de reporte del programa (Mes {datos['mes_filtro']}/"
-            f"{datos['ano_filtro']}, {datos['mediciones'].count()} registros)."
-        ),
-        request=request,
-    )
-    workbook.save(response)
-    return response
-
-
 @login_required
 def exportar_excel(request):
     """
@@ -3118,8 +3107,15 @@ def exportar_excel(request):
     """
     perfil = getattr(request.user, 'perfil', None)
     if perfil and perfil.es_jefe_programa:
-        return _exportar_excel_jefatura(request, perfil)
-    ano, mes, hoja, seccion, mediciones = _datos_avance_exportacion(request)
+        hoja_asignada = _codigo_hoja_asignado(perfil)
+        if not hoja_asignada:
+            raise Http404("El jefe de programa no tiene una hoja REM asignada.")
+        ano, mes, hoja, seccion, mediciones = _datos_avance_exportacion(
+            request,
+            hoja_override=hoja_asignada,
+        )
+    else:
+        ano, mes, hoja, seccion, mediciones = _datos_avance_exportacion(request)
 
     # Crear libro de Excel
     wb = openpyxl.Workbook()
@@ -3227,52 +3223,15 @@ def exportar_csv(request):
     """
     perfil = getattr(request.user, 'perfil', None)
     if perfil and perfil.es_jefe_programa:
-        datos = _datos_dashboard_jefatura(request, perfil)
-        mediciones = datos['mediciones']
-        ano = datos['ano_filtro']
-        mes = datos['mes_filtro']
-        response = HttpResponse(content_type='text/csv; charset=utf-8')
-        response['Content-Disposition'] = (
-            f'attachment; filename="CESFAM_Metas_{ano}_M{mes}.csv"'
+        hoja_asignada = _codigo_hoja_asignado(perfil)
+        if not hoja_asignada:
+            raise Http404("El jefe de programa no tiene una hoja REM asignada.")
+        ano, mes, hoja, seccion, mediciones = _datos_avance_exportacion(
+            request,
+            hoja_override=hoja_asignada,
         )
-        response.write('\ufeff')
-        writer = csv.writer(response, delimiter=';')
-        writer.writerow([
-            "Codigo_Meta", "Programa", "Indicador", "Ano", "Mes",
-            "Numerador", "Denominador", "Resultado_Obtenido_Pct",
-            "Meta_Esperada_Pct", "Cumplimiento_Meta_Pct", "Estado",
-        ])
-        for medicion in mediciones:
-            estado = (
-                "CUMPLIDA" if medicion.cumplida
-                else "EN RIESGO" if medicion.en_riesgo
-                else "NO CUMPLIDA"
-            )
-            writer.writerow([
-                medicion.indicador.meta.codigo,
-                medicion.indicador.meta.programa.nombre,
-                medicion.indicador.nombre,
-                ano,
-                mes,
-                medicion.valor_numerador,
-                medicion.valor_denominador if medicion.valor_denominador is not None else "",
-                medicion.resultado_calculado,
-                medicion.meta_esperada,
-                medicion.porcentaje_cumplimiento,
-                estado,
-            ])
-        registrar_evento(
-            accion='EXPORTAR_CSV',
-            modulo='Reportes',
-            descripcion=(
-                f"Exportación de reporte del programa (Mes {mes}/{ano}, "
-                f"{mediciones.count()} registros)."
-            ),
-            request=request,
-        )
-        return response
-
-    ano, mes, hoja, seccion, mediciones = _datos_avance_exportacion(request)
+    else:
+        ano, mes, hoja, seccion, mediciones = _datos_avance_exportacion(request)
 
     response = HttpResponse(content_type='text/csv; charset=utf-8')
     response['Content-Disposition'] = f'attachment; filename="CESFAM_Avance_REM_{ano}_M{mes}.csv"'

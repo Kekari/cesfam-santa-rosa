@@ -97,6 +97,43 @@ class SistemaCesfamTests(TestCase):
             prohibida = self.client.get(reverse('dashboard'), {'ano': 2026, 'mes': 3, 'hoja': 'A01'})
             self.assertEqual(prohibida.status_code, 404)
 
+    @patch('reportes.views._datos_avance_exportacion')
+    def test_jefe_exporta_formato_avance_de_hoja_asignada(self, datos_exportacion_mock):
+        programa_a01 = ProgramaSalud.objects.create(codigo='REM-A01', nombre='Controles de Salud')
+        self.jefe.perfil.rol = 'JEFE_PROGRAMA'
+        self.jefe.perfil.programa_asignado = programa_a01
+        self.jefe.perfil.save()
+        datos_exportacion_mock.return_value = (
+            2026,
+            1,
+            'A01',
+            '',
+            [{
+                'seccion': 'SECCION A',
+                'tipo_control': 'Control A01',
+                'total': 90,
+                'meta': 80,
+                'porcentaje': Decimal('112.5'),
+                'cumplida': True,
+                'en_riesgo': False,
+            }],
+        )
+
+        self.client.login(username='jefe_test', password='password123')
+        response = self.client.get(
+            reverse('exportar_csv'),
+            {'ano': 2026, 'mes': 1, 'hoja': 'A01'},
+        )
+        contenido = response.content.decode('utf-8-sig')
+        filas = list(csv.reader(contenido.splitlines(), delimiter=';'))
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(filas), 2)
+        self.assertIn('Hoja_REM', contenido)
+        self.assertIn('Avance_Mensual_Pct', contenido)
+        self.assertIn('A01', contenido)
+        self.assertIn('Control A01', contenido)
+
 
 class TablaREMUniformeTests(TestCase):
     def test_matriz_a03_h_anida_resultados_de_evaluacion(self):

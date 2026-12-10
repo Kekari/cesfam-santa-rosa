@@ -2,12 +2,15 @@
 
 {% block title %}Dashboard de Programa - CESFAM Santa Rosa{% endblock %}
 {% block page_title %}Dashboard de Metas Sanitarias{% endblock %}
-{% block page_subtitle %}Vista restringida a su programa asignado y programas transversales{% endblock %}
+{% block page_subtitle %}Vista restringida a la hoja REM asignada y programas transversales{% endblock %}
 
 {% block content %}
 <div class="alert alert-info">
-    El dashboard global por secciones REM está disponible para perfiles directivos.
-    Esta vista conserva el acceso restringido a su programa asignado.
+    {% if hoja_asignada %}
+    Usted tiene asignada la hoja REM <strong>{{ hoja_asignada }}</strong>. Los datos mostrados corresponden exclusivamente a esta hoja.
+    {% else %}
+    Esta vista conserva el acceso restringido a su programa asignado y programas transversales.
+    {% endif %}
 </div>
 
 <div class="filter-bar">
@@ -30,6 +33,13 @@
                 {% endfor %}
             </select>
         </div>
+        {% if hoja_asignada %}
+        <div class="filter-item">
+            <i class="fas fa-table-cells"></i>
+            <span>Hoja REM:</span>
+            <strong>{{ hoja_asignada }}</strong>
+        </div>
+        {% else %}
         <div class="filter-item">
             <i class="fas fa-hospital-user"></i>
             <span>Programa:</span>
@@ -40,13 +50,14 @@
                 {% endfor %}
             </select>
         </div>
+        {% endif %}
     </form>
     <div style="display: flex; gap: 8px;">
-        <a href="{% url 'exportar_excel' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}&programa={{ programa_filtro|default:'' }}"
+        <a href="{% url 'exportar_excel' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}{% if hoja_asignada %}&hoja={{ hoja_asignada }}{% else %}&programa={{ programa_filtro|default:'' }}{% endif %}"
            class="btn btn-success btn-sm">
             <i class="fas fa-file-excel"></i> Exportar Excel
         </a>
-        <a href="{% url 'exportar_csv' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}&programa={{ programa_filtro|default:'' }}"
+        <a href="{% url 'exportar_csv' %}?ano={{ ano_filtro }}&mes={{ mes_filtro }}{% if hoja_asignada %}&hoja={{ hoja_asignada }}{% else %}&programa={{ programa_filtro|default:'' }}{% endif %}"
            class="btn btn-secondary btn-sm">
             <i class="fas fa-file-csv"></i> Exportar CSV
         </a>
