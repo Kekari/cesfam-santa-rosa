@@ -1,1 +1,1 @@
-web: python manage.py migrate --noinput && python manage.py collectstatic --noinput && gunicorn cesfam_project.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 300
+web: python -m pip install --disable-pip-version-check --no-cache-dir gunicorn==23.0.0 && python manage.py migrate --noinput && python manage.py collectstatic --noinput && python -m gunicorn cesfam_project.wsgi:application --bind 0.0.0.0:$PORT --workers 2 --timeout 300
