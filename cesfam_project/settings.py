@@ -86,14 +86,23 @@ if os.getenv('DB_ENGINE', 'mysql').strip().lower() == 'sqlite':
         }
     }
 else:
+    # Railway puede exponer las credenciales con nombres sin guion bajo
+    # (MYSQLHOST, MYSQLPORT, etc.) cuando el servicio web está vinculado
+    # al servicio MySQL. Se aceptan ambos formatos para que el despliegue
+    # funcione también fuera de Railway.
+    mysql_database = os.getenv('MYSQL_DATABASE') or os.getenv('MYSQLDATABASE', 'cesfam_santa_rosa')
+    mysql_user = os.getenv('MYSQL_USER') or os.getenv('MYSQLUSER', 'cesfam_app')
+    mysql_password = os.getenv('MYSQL_PASSWORD') or os.getenv('MYSQLPASSWORD', '')
+    mysql_host = os.getenv('MYSQL_HOST') or os.getenv('MYSQLHOST', '127.0.0.1')
+    mysql_port = os.getenv('MYSQL_PORT') or os.getenv('MYSQLPORT', '3306')
     DATABASES = {
         'default': {
             'ENGINE': 'django.db.backends.mysql',
-            'NAME': os.getenv('MYSQL_DATABASE', 'cesfam_santa_rosa'),
-            'USER': os.getenv('MYSQL_USER', 'cesfam_app'),
-            'PASSWORD': os.getenv('MYSQL_PASSWORD', ''),
-            'HOST': os.getenv('MYSQL_HOST', '127.0.0.1'),
-            'PORT': os.getenv('MYSQL_PORT', '3306'),
+            'NAME': mysql_database,
+            'USER': mysql_user,
+            'PASSWORD': mysql_password,
+            'HOST': mysql_host,
+            'PORT': mysql_port,
             'OPTIONS': {
                 'charset': 'utf8mb4',
                 'init_command': "SET sql_mode='STRICT_TRANS_TABLES'",
