@@ -61,9 +61,9 @@
                                 <span class="badge badge-success">Activo</span>
                             {% endif %}
                             {% if u.id != user.id %}
-                            <form method="post" action="{% url 'usuario_eliminar' u.id %}" style="display: inline;" onsubmit="return confirm('¿Eliminar definitivamente este usuario? Esta acción no se puede deshacer.');">
+                            <form method="post" action="{% url 'usuario_eliminar' u.id %}" style="display: inline;" class="delete-user-form">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-danger btn-sm" title="Eliminar">
+                                <button type="button" class="btn btn-danger btn-sm js-delete-user" title="Eliminar" data-username="{{ u.username }}">
                                     <i class="fas fa-trash"></i>
                                     Eliminar
                                 </button>
@@ -101,4 +101,35 @@
         </div>
     </div>
 </div>
+<div id="deleteUserModal" class="modal-backdrop" hidden>
+    <div class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="deleteUserTitle">
+        <div class="confirm-modal-icon"><i class="fas fa-trash"></i></div>
+        <h3 id="deleteUserTitle">Eliminar usuario</h3>
+        <p>¿Eliminar definitivamente a <strong id="deleteUserName"></strong>?</p>
+        <p class="confirm-modal-warning">Esta acción no se puede deshacer.</p>
+        <div class="confirm-modal-actions">
+            <button type="button" class="btn btn-secondary" id="cancelDeleteUser">Cancelar</button>
+            <button type="button" class="btn btn-danger" id="confirmDeleteUser"><i class="fas fa-trash"></i> Eliminar</button>
+        </div>
+    </div>
+</div>
+<script>
+(() => {
+    const modal = document.getElementById('deleteUserModal');
+    const name = document.getElementById('deleteUserName');
+    const cancel = document.getElementById('cancelDeleteUser');
+    const confirm = document.getElementById('confirmDeleteUser');
+    let formToSubmit;
+    document.querySelectorAll('.js-delete-user').forEach(button => button.addEventListener('click', () => {
+        formToSubmit = button.closest('form');
+        name.textContent = button.dataset.username;
+        modal.hidden = false;
+        cancel.focus();
+    }));
+    const close = () => { modal.hidden = true; formToSubmit = null; };
+    cancel.addEventListener('click', close);
+    modal.addEventListener('click', event => { if (event.target === modal) close(); });
+    confirm.addEventListener('click', () => { if (formToSubmit) formToSubmit.submit(); });
+})();
+</script>
 {% endblock %}

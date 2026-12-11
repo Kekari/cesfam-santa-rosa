@@ -567,6 +567,15 @@ body {
   color: #9f1239;
 }
 
+.modal-backdrop { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(15, 23, 42, .58); backdrop-filter: blur(3px); }
+.modal-backdrop[hidden] { display: none; }
+.confirm-modal { width: min(100%, 430px); padding: 28px; border: 1px solid var(--border-color); border-radius: var(--radius-lg); background: #fff; box-shadow: 0 24px 60px rgba(15, 23, 42, .25); text-align: center; }
+.confirm-modal-icon { width: 48px; height: 48px; margin: 0 auto 14px; display: grid; place-items: center; border-radius: 50%; background: #fff1f2; color: #be123c; font-size: 20px; }
+.confirm-modal h3 { margin: 0 0 10px; color: var(--text-main); font-size: 20px; }
+.confirm-modal p { margin: 6px 0; color: var(--text-muted); }
+.confirm-modal-warning { color: #be123c !important; font-size: 13px; }
+.confirm-modal-actions { display: flex; justify-content: center; gap: 10px; margin-top: 22px; }
+
 .btn-sm {
   padding: 5px 10px;
   font-size: 12px;
