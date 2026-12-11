@@ -139,6 +139,26 @@ def usuario_desbloquear(request, user_id):
 
 @login_required
 @solo_admin
+@require_POST
+def usuario_eliminar(request, user_id):
+    usuario = get_object_or_404(User, id=user_id)
+    if usuario.pk == request.user.pk:
+        messages.error(request, "No puedes eliminar tu propia cuenta administradora.")
+        return redirect('usuarios_lista')
+    nombre = usuario.username
+    registrar_evento(
+        accion='GESTION_USUARIOS',
+        modulo='Usuarios',
+        descripcion=f"Eliminación del usuario '{nombre}'.",
+        request=request,
+    )
+    usuario.delete()
+    messages.success(request, f"Usuario '{nombre}' eliminado correctamente.")
+    return redirect('usuarios_lista')
+
+
+@login_required
+@solo_admin
 def usuario_crear(request):
     if request.method == 'POST':
         form = UsuarioForm(request.POST)

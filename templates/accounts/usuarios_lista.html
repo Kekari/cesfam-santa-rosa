@@ -60,6 +60,15 @@
                             {% else %}
                                 <span class="badge badge-success">Activo</span>
                             {% endif %}
+                            {% if u.id != user.id %}
+                            <form method="post" action="{% url 'usuario_eliminar' u.id %}" style="display: inline;" onsubmit="return confirm('¿Eliminar definitivamente este usuario? Esta acción no se puede deshacer.');">
+                                {% csrf_token %}
+                                <button type="submit" class="btn btn-danger btn-sm" title="Eliminar">
+                                    <i class="fas fa-trash"></i>
+                                    Eliminar
+                                </button>
+                            </form>
+                            {% endif %}
                             <small class="text-muted" style="display: block;">
                                 Intentos fallidos: {{ u.perfil.intentos_fallidos_login }}
                             </small>
