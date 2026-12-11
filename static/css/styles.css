@@ -556,6 +556,17 @@ body {
   background-color: #059669;
 }
 
+.btn-danger {
+  background-color: #fff1f2;
+  border-color: #fecdd3;
+  color: #be123c;
+}
+.btn-danger:hover {
+  background-color: #ffe4e6;
+  border-color: #fda4af;
+  color: #9f1239;
+}
+
 .btn-sm {
   padding: 5px 10px;
   font-size: 12px;
