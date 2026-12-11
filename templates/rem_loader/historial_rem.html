@@ -63,9 +63,9 @@
                             <a href="{% url 'rem_reprocesar' a.id %}" class="btn btn-secondary btn-sm" title="Re-calcular según nuevos mapeos de celdas">
                                 <i class="fas fa-rotate"></i> Re-procesar
                             </a>
-                            <form method="post" action="{% url 'rem_eliminar' a.id %}" style="display: inline;" onsubmit="return confirm('¿Eliminar esta planilla REM? Esta acción no se puede deshacer.');">
+                            <form method="post" action="{% url 'rem_eliminar' a.id %}" style="display: inline;" class="delete-rem-form">
                                 {% csrf_token %}
-                                <button type="submit" class="btn btn-danger btn-sm" title="Eliminar planilla cargada y sus mediciones asociadas">
+                                <button type="button" class="btn btn-danger btn-sm js-delete-rem" title="Eliminar planilla cargada y sus mediciones asociadas" data-filename="{{ a.nombre_original }}">
                                     <i class="fas fa-trash"></i> Eliminar
                                 </button>
                             </form>
@@ -84,6 +84,36 @@
         </div>
     </div>
 </div>
+
+<div id="deleteRemModal" class="modal-backdrop" hidden>
+    <div class="confirm-modal" role="dialog" aria-modal="true" aria-labelledby="deleteRemTitle">
+        <div class="confirm-modal-icon"><i class="fas fa-file-excel"></i></div>
+        <h3 id="deleteRemTitle">Eliminar planilla REM</h3>
+        <p>¿Eliminar <strong id="deleteRemName"></strong>?</p>
+        <p class="confirm-modal-warning">También se eliminarán sus mediciones. Esta acción no se puede deshacer.</p>
+        <div class="confirm-modal-actions">
+            <button type="button" class="btn btn-secondary" id="cancelDeleteRem">Cancelar</button>
+            <button type="button" class="btn btn-danger" id="confirmDeleteRem"><i class="fas fa-trash"></i> Eliminar</button>
+        </div>
+    </div>
+</div>
+<script>
+(() => {
+    const modal = document.getElementById('deleteRemModal');
+    const filename = document.getElementById('deleteRemName');
+    const cancel = document.getElementById('cancelDeleteRem');
+    const confirm = document.getElementById('confirmDeleteRem');
+    let form;
+    document.querySelectorAll('.js-delete-rem').forEach(button => button.addEventListener('click', () => {
+        form = button.closest('form'); filename.textContent = button.dataset.filename;
+        modal.hidden = false; cancel.focus();
+    }));
+    const close = () => { modal.hidden = true; form = null; };
+    cancel.addEventListener('click', close);
+    modal.addEventListener('click', event => { if (event.target === modal) close(); });
+    confirm.addEventListener('click', () => { if (form) form.submit(); });
+})();
+</script>
 
 <!-- Modal para Bitácora de Procesamiento REM -->
 <div id="modalLogREM" class="modal-overlay">
